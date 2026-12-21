@@ -7,8 +7,9 @@ from .db import STATES
 
 esc = html.escape
 ASSETS = Path(__file__).parent.parent / "assets"
-CSS, JS = (ASSETS / "style.css").read_text(), (ASSETS / "app.js").read_text()
-BODY = (ASSETS / "body.svg").read_text()  # the human model in the 病史 dialog: see pick() in app.js
+# encoding: Windows would otherwise read them as its own code page (e.g. GBK) and fail on the Chinese
+CSS, JS = (ASSETS / "style.css").read_text(encoding="utf-8"), (ASSETS / "app.js").read_text(encoding="utf-8")
+BODY = (ASSETS / "body.svg").read_text(encoding="utf-8")  # the human model in the 病史 dialog: see pick() in app.js
 
 
 def tag(s):

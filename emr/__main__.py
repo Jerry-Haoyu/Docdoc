@@ -1,7 +1,7 @@
 """小诊所 EMR server (see README.md):   python3 -m emr     (real data in ~/小诊所数据; dummy data: EMR_DB=test.db python3 -m emr)
 Doctor: http://localhost/    Nurse: http://xiaoyiyuan.local/nurse    Doctor's phone: http://xiaoyiyuan.local/camera
 """
-import email, email.policy, os, signal, sqlite3, subprocess
+import email, email.policy, os, signal, socket, sqlite3, subprocess, sys
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -62,19 +62,33 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    # Announce "xiaoyiyuan.local" -> this Mac's Wi-Fi IP on the local network (Bonjour), without renaming the Mac.
-    # ponytail: IP read once at start; restart after switching networks.
-    # en0 is Wi-Fi on a MacBook but Ethernet on a desktop Mac (whose Wi-Fi is en1): take the first that has an address
-    ips = (subprocess.run(["ipconfig", "getifaddr", i], capture_output=True, text=True).stdout.strip() for i in ("en0", "en1"))
-    ip = next(filter(None, ips), "")
+    # This computer's address on the clinic network. ponytail: read once at start; restart after switching networks.
+    if sys.platform == "darwin":  # en0 is Wi-Fi on a MacBook but Ethernet on a desktop Mac (whose Wi-Fi is en1)
+        ips = (subprocess.run(["ipconfig", "getifaddr", i], capture_output=True, text=True).stdout.strip() for i in ("en0", "en1"))
+        ip = next(filter(None, ips), "")
+    else:  # Windows / Linux: the address on the way to the internet (a UDP "connect" sends nothing)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.connect(("8.8.8.8", 80))
+                ip = s.getsockname()[0]
+            except OSError:
+                ip = ""
     if not ip:
-        print("No network address: phones cannot reach xiaoyiyuan.local until this Mac is on the clinic network", flush=True)
-    announcer = subprocess.Popen(["dns-sd", "-P", "EMR", "_http._tcp", "local", "80", "xiaoyiyuan.local", ip], stdout=subprocess.DEVNULL)
-    print("Doctor: http://localhost/   Nurse: http://xiaoyiyuan.local/nurse   Doctor's phone: http://xiaoyiyuan.local/camera")
+        print("No network address: phones cannot reach this computer until it is on the clinic network", flush=True)
+    # Announce "xiaoyiyuan.local" -> ip on the local network (Bonjour), without renaming the computer.
+    # dns-sd comes with macOS; on Windows only with Apple's Bonjour installed, else phones use the address below.
+    try:
+        announcer = subprocess.Popen(["dns-sd", "-P", "EMR", "_http._tcp", "local", "80", "xiaoyiyuan.local", ip], stdout=subprocess.DEVNULL)
+        print("Doctor: http://localhost/   Nurse: http://xiaoyiyuan.local/nurse   Doctor's phone: http://xiaoyiyuan.local/camera")
+    except FileNotFoundError:
+        announcer = None
+        print("No Bonjour (dns-sd), so no xiaoyiyuan.local", flush=True)
+    print(f"Also works: Nurse: http://{ip}/nurse   Doctor's phone: http://{ip}/camera", flush=True)
     print("Database:", Path(DB_PATH).resolve(), flush=True)
     backup.start(Path(os.environ.get("EMR_BACKUPS") or Path(DB_PATH).resolve().parent / "backups"))
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # `kill` stops cleanly, like Ctrl+C
     try:
         HTTPServer(("0.0.0.0", 80), Handler).serve_forever()  # ponytail: single-threaded, fine for one clinic
     finally:
-        announcer.terminate()
+        if announcer:
+            announcer.terminate()

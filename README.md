@@ -38,6 +38,14 @@ folder and opens the browser, so it always runs the latest code. Rebuild it only
    (System Settings → Notifications).
 5. **Phones:** nothing to change. They use xiaoyiyuan.local, which now points to the new Mac.
 
+## Windows
+
+Same steps in PowerShell, with `.venv\Scripts\python.exe -m emr` to start (no `.app`, notifications or `make_app.sh`).
+The data goes to `C:\Users\<you>\小诊所数据`. When Windows asks about python.exe and the firewall, allow **private
+networks**, and make sure the clinic Wi-Fi is set to *Private* (Settings → Network → Wi-Fi → the network), or phones
+can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, phones use the address the server prints
+(`http://192.168.x.x/nurse`).
+
 ## Data
 
 - **Real data:** `~/小诊所数据/clinic.db`: patients, records, drugs and photos, all in this one file. It is kept outside

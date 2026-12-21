@@ -1,6 +1,6 @@
 """Nurse side, on the nurse's phone: the IV queue (tap a card = IV set up), and 历史 (the last 15, 撤回 puts one back).
 Both actions show a notification on the doctor's Mac."""
-import subprocess
+import subprocess, sys
 
 from ..db import FLUIDS, db
 from ..ui import esc, num, page
@@ -37,6 +37,8 @@ def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
 
 
 def notify(vid, title):  # a notification on the doctor's Mac: title + the patient's name
+    if sys.platform != "darwin":  # ponytail: Mac only; on Windows the nurse panel on the home page still updates live
+        return
     name, = db.execute("SELECT name FROM patient JOIN visit ON visit.patient_id = patient.id WHERE visit.id=?", (vid,)).fetchone()
     subprocess.run(["osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)",
                     "-e", "end run", name, title])
