@@ -3,7 +3,10 @@ import os
 
 os.environ["EMR_DB"] = ":memory:"
 from emr.db import db
-from emr.pages.patient import pay, save_visit
+from datetime import date
+
+from emr.pages.patient import add_patient, pay, save_visit
+from emr.ui import age
 
 with db:
     db.execute("INSERT INTO patient(id, name) VALUES(1, '王芳')")
@@ -30,4 +33,16 @@ for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "
     except (KeyError, ValueError):
         pass
 assert db.execute("SELECT COUNT(*) FROM visit").fetchone() == (1,)  # failed saves left nothing behind
+# new patient: an age instead of a birthday is kept as the birth year
+add_patient({"name": "张三", "age": "40"})
+assert db.execute("SELECT dob FROM patient WHERE name = '张三'").fetchone() == (str(date.today().year - 40),)
+assert age(str(date.today().year - 40)) == 40 and age("") == ""
+add_patient({"name": "李四", "age": "40", "dob": "2000-02-29"})  # both: the birthday wins
+assert db.execute("SELECT dob FROM patient WHERE name = '李四'").fetchone() == ("2000-02-29",)
+for bad in ({"name": "x", "age": "-1"}, {"name": "x", "age": "200"}, {"name": "x", "dob": "1990-13-01"}):
+    try:
+        add_patient(bad)
+        raise AssertionError(bad)
+    except ValueError:
+        pass
 print("ok")

@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS rx(          -- one drug in a visit; an IV line iff t
 CREATE TABLE IF NOT EXISTS photo(       -- pictures from the doctor's phone, e.g. records from another hospital
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit,
     created TEXT NOT NULL DEFAULT (datetime('now', 'localtime')), mime TEXT NOT NULL, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS setting(     -- single values from the settings page, e.g. the clinic's address
+    key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS combo(       -- 联合用药: a named set of drugs, prescribed with one tick (e.g. 炎1)
     id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS combo_drug(  -- one drug of a combo, with the quantity it fills in
@@ -59,6 +61,11 @@ CREATE TABLE IF NOT EXISTS op(          -- one surgery in a visit, priced by the
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, choice_id INTEGER NOT NULL REFERENCES choice,
     price REAL NOT NULL);
 """)
+
+
+def setting(key):  # "" if never set
+    row = db.execute("SELECT value FROM setting WHERE key=?", (key,)).fetchone()
+    return row[0] if row else ""
 
 
 def state(iv_sent, iv_done, paid):  # index into STATES

@@ -15,10 +15,13 @@ def tag(s):
     return f'<span class="tag {STATES[s][1]}">{STATES[s][0]}</span>'
 
 
-def age(dob):
+def age(dob):  # dob: "YYYY-MM-DD", or just "YYYY" when only the age was given
     if not dob:
         return ""
-    b, t = date.fromisoformat(dob), date.today()
+    t = date.today()
+    if len(dob) == 4:
+        return t.year - int(dob)
+    b = date.fromisoformat(dob)
     return t.year - b.year - ((t.month, t.day) < (b.month, b.day))
 
 
@@ -28,6 +31,12 @@ def num(x):
 
 def options(items, selected=None):  # items: [(value, label)]
     return "".join(f'<option value="{v}"{" selected" if v == selected else ""}>{esc(str(l))}</option>' for v, l in items)
+
+
+def map_box(address="", lat="", lon=""):  # filled in by locate() / drawMap() in app.js; drawn at once if a spot is given
+    show = "<script>showMap(document.currentScript.previousElementSibling)</script>" if lat else ""
+    return (f'<div class=addrmap data-lat="{esc(lat)}" data-lon="{esc(lon)}" data-address="{esc(address)}" hidden>'
+            f'<div class=map></div><small></small> <a target=_blank>在 Apple 地图中打开</a></div>{show}')
 
 
 def search_box(kind, tbody, placeholder, drop=False):
@@ -40,7 +49,7 @@ def search_box(kind, tbody, placeholder, drop=False):
 def page(body, refresh=False, title="小诊所"):
     # title is also the icon name when the page is added to an iPhone's Home Screen,
     # and "web-app-capable" makes it open full-screen from there, without Safari's bars
-    meta = '<meta http-equiv="refresh" content="5">' if refresh else ""
+    # refresh=True: the page keeps itself up to date, see live() in app.js
     return f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title>' \
            f'<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="{title}">' \
-           f'{meta}<style>{CSS}</style><script>{JS}</script>{body}'
+           f'<style>{CSS}</style><script>{JS}{"; live()" if refresh else ""}</script>{body}'

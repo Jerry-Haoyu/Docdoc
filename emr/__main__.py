@@ -16,7 +16,7 @@ GET = {"/": portal.portal, "/station": portal.station, "/p": patient.patient_pag
 POST = {"/patient": patient.add_patient, "/visit": patient.save_visit,
         "/disease": patient.edit_diseases, "/send_iv": patient.send_iv, "/pay": patient.pay, "/iv": nurse.iv_done, "/iv/undo": nurse.iv_undo,
         "/drug": drug.save_drug, "/drug/delete": drug.delete_drug,
-        "/combo": combo.save_combo, "/combo/delete": combo.delete_combo, "/settings": settings.save_settings, "/photo": photo.upload}
+        "/combo": combo.save_combo, "/combo/delete": combo.delete_combo, "/settings": settings.save_settings, "/settings/clinic": settings.save_clinic, "/photo": photo.upload}
 MAX_UPLOAD = 100_000_000  # bytes; a few phone photos at once
 
 

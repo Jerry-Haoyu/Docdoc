@@ -6,17 +6,18 @@ IMAGE_TYPES = {"image/jpeg", "image/png", "image/heic", "image/webp"}  # never s
 open_visit = None  # set by the patient page: the record last opened on the laptop. ponytail: in memory, one doctor
 
 
-def camera_page(q):  # GET /camera, on the doctor's phone
+def camera_page(q):  # GET /camera, on the doctor's phone. Only #live updates itself (the record to upload to),
+    # so switching records on the laptop shows up here within 2 s without disturbing a photo being taken.
     done = '<div class="card green" style="color:#fff">✓ 已上传</div>' if "ok" in q else ""
     row = db.execute("""SELECT p.name, v.created, (SELECT COUNT(*) FROM photo WHERE visit_id = v.id)
         FROM visit v JOIN patient p ON p.id = v.patient_id WHERE v.id=?""", (open_visit,)).fetchone()
-    if not row:
-        return page(f'<h2>📷 拍照上传</h2>{done}<div class=card>请先在电脑上打开一个病史</div><a href=/camera><button class=big>刷新</button></a>', title="拍照")
-    name, created, count = row
-    return page(f'''<h2>📷 拍照上传</h2>{done}<div class=card>上传到：<b>{esc(name)}</b> 的病史 {created[:16]}<br><small>已有 {count} 张图片</small></div>
-        <form method=post action=/photo enctype=multipart/form-data><input type=hidden name=v value={open_visit}>
-        <label class=cam>📷 拍照 / 选择图片<input type=file name=photo accept="image/*" multiple hidden onchange="this.form.submit()"></label></form>
-        <a href=/camera><button class="big gray">刷新（电脑换了病史后点这里）</button></a>''', title="拍照")
+    target = f'''<div class=card>上传到：<b>{esc(row[0])}</b> 的病史 {row[1][:16]}<br><small>已有 {row[2]} 张图片</small></div>
+        <input type=hidden name=v value={open_visit}>''' if row else "<div class=card>请先在电脑上打开一个病史</div>"
+    # after an upload, drop ?ok from the address, so the next update clears the ✓
+    again = '<script>history.replaceState(null, "", "/camera")</script>' if done else ""
+    return page(f'''<h2>📷 拍照上传</h2><form method=post action=/photo enctype=multipart/form-data><div id=live>{done}{target}</div>
+        <label class=cam>📷 拍照 / 选择图片<input type=file name=photo accept="image/*" multiple hidden onchange="this.form.submit()"></label>
+        </form>{again}''', refresh=True, title="拍照")
 
 
 def upload(f):  # POST /photo (multipart): f = {field name: [(bytes, content type), ...]}

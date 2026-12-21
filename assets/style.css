@@ -23,6 +23,12 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 .pay{display:flex;gap:1em}
 .wait{display:block;background:#fdba74;color:#222}
 button.card{width:100%;text-align:left}button.card:active{filter:brightness(.9)}  /* nurse: the whole card is the button */
+/* new patient: 住址 on a map (drawMap in app.js) */
+.map{position:relative;overflow:hidden;height:260px;border:1px solid #e5e7eb;border-radius:8px;background:#f2efe9}
+.map img{position:absolute;width:256px;height:256px}
+.pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-90%);font-size:30px;z-index:1}
+.osm{position:absolute;right:4px;bottom:2px;z-index:1;background:#fffc;padding:0 4px}
+form:not(:has([name=v])) .cam{display:none}  /* camera: no record open on the laptop, nothing to upload to */
 .totals{text-align:right;font-size:13px;color:#4b5563}
 .bare{background:#fff;padding:0;margin:0}
 /* main portal: two columns of blocks filling the window */

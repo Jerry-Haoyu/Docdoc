@@ -1,17 +1,22 @@
 """Patient page: header, 病史 timeline + 基础疾病, the 新增病史 / 修改病史 dialog, and the open 病史 with checkout."""
+from datetime import date
+
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, SITES, STATES, db, state
-from ..ui import BODY, age, esc, num, options, page, tag
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, SITES, STATES, db, setting, state
+from ..ui import BODY, age, esc, map_box, num, options, page, tag
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
 
 
-def new_patient_form():
+def new_patient_form():  # the address map looks near the clinic (设置 → 医院地址), if that is set
+    near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""
     return page('<a href="/">← 首页</a><form class=card method=post action=/patient><h2>新病人</h2>'
                 '<label>姓名 <input name=name required></label>'
                 f'<label>性别 <select name=sex>{options([("男", "男"), ("女", "女")])}</select></label>'
-                '<label>出生日期 <input name=dob type=date></label><label>电话 <input name=phone type=tel></label>'
-                '<label>住址 <input name=address size=40></label><button>创建</button></form>')
+                '<label>年龄 <input class=qty name=age type=number min=0 max=149> 岁　或 出生日期 <input name=dob type=date></label>'
+                '<label>电话 <input name=phone type=tel></label>'
+                f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{near}"></label>'
+                f'{map_box()}<button>创建</button></form>')
 
 
 def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog]
@@ -123,12 +128,19 @@ def back(vid):  # the patient page with this visit open
     return f"/p?id={row[0]}&v={vid}"
 
 
-def add_patient(f):  # POST /patient
+def add_patient(f):  # POST /patient; a birthday, or else just an age (kept as the birth year)
     if f.get("sex") not in (None, "男", "女"):
         raise ValueError(f["sex"])
+    dob = f.get("dob")
+    if dob:
+        date.fromisoformat(dob)  # ValueError if not a date
+    elif "age" in f:
+        if not 0 <= int(f["age"]) < 150:
+            raise ValueError("bad age")
+        dob = str(date.today().year - int(f["age"]))
     with db:
         cur = db.execute("INSERT INTO patient(name, sex, dob, phone, address) VALUES(?,?,?,?,?)",
-                         (f["name"], f.get("sex"), f.get("dob"), f.get("phone"), f.get("address")))
+                         (f["name"], f.get("sex"), dob, f.get("phone"), f.get("address")))
     return f"/p?id={cur.lastrowid}"
 
 

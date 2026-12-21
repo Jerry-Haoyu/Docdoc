@@ -12,6 +12,64 @@ async function filter(input) {
   for (const row of tbody.all) row.hidden = true;
   for (const row of [...kept, ...rows]) { row.hidden = false; tbody.append(row); }
 }
+// Pages made with page(refresh=True) (nurse queue, camera, photos, nurse station): every 2 s, fetch the page again
+// and if it changed, swap in the new #live part (or the whole body if there is none). No reload, so nothing flickers,
+// and on the camera page the photo picker, which is outside #live, is never disturbed.
+function live() {
+  setInterval(async () => {
+    try {
+      const fresh = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
+      const part = document.getElementById('live') ? '#live' : 'body', now = document.querySelector(part), next = fresh.querySelector(part);
+      if (next && now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
+    } catch (e) {}  // server restarting or Wi-Fi gone: try again in 2 s
+  }, 2000);
+}
+// Address -> approximate spot on an OpenStreetMap map (new patient, and 医院地址 in settings). Only the address is sent,
+// to OpenStreetMap's free geocoder (Nominatim, max 1 request a second); it rarely knows Chinese house numbers, so it
+// falls back to the street. data-near="lat,lon" (the clinic) limits the search to about 30 km around it, so a street
+// name found in many cities means the one nearby. Hidden lat / lon inputs in the form, if any, get the spot found.
+async function locate(input) {
+  const box = input.form.querySelector('.addrmap'), note = box.querySelector('small'), q = input.value.trim();
+  const spot = input.form.elements;
+  if (spot.lat) spot.lat.value = spot.lon.value = '';  // until found again
+  box.hidden = !q;
+  if (!q) return;
+  box.querySelector('a').href = 'https://maps.apple.com/?q=' + encodeURIComponent(q);
+  note.textContent = '查找中…';
+  const [lat0, lon0] = (input.dataset.near || '').split(',').map(Number);
+  const near = input.dataset.near ? `&bounded=1&viewbox=${lon0 - .3},${lat0 + .3},${lon0 + .3},${lat0 - .3}` : '';
+  const tries = [...new Set([q, q.replace(/\d+号.*$/, '').trim()])].filter(Boolean);
+  try {
+    for (const [n, text] of tries.entries()) {
+      if (n) await new Promise(wait => setTimeout(wait, 1100));
+      const [hit] = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=zh'
+                                       + near + '&q=' + encodeURIComponent(text))).json();
+      if (hit) {
+        if (spot.lat) { spot.lat.value = hit.lat; spot.lon.value = hit.lon; }
+        drawMap(box.querySelector('.map'), +hit.lat, +hit.lon);
+        note.textContent = n ? '找不到门牌号，显示街道：' + text : '';
+        return;
+      }
+    }
+    note.textContent = near ? '医院附近找不到这个地址' : '地图上找不到这个地址';
+  } catch (e) {
+    note.textContent = '连不上地图（没有网络？）';
+  }
+}
+function showMap(box) {  // a spot already known (the saved 医院地址): ui.map_box puts it in data-lat / data-lon
+  box.hidden = false;
+  box.querySelector('a').href = 'https://maps.apple.com/?q=' + encodeURIComponent(box.dataset.address);
+  drawMap(box.querySelector('.map'), +box.dataset.lat, +box.dataset.lon);
+}
+function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles) around (lat, lon), 📍 in the middle
+  const z = 16, n = 2 ** z, rad = lat * Math.PI / 180;  // zoom 16: a few streets across
+  const x = (lon + 180) / 360 * n, y = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n;  // tile coordinates
+  let html = '<b class=pin>📍</b><small class=osm>© OpenStreetMap</small>';
+  for (let i = Math.floor(x) - 2; i <= Math.floor(x) + 2; i++)
+    for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++)
+      html += `<img src="https://tile.openstreetmap.org/${z}/${i}/${j}.png" style="left:calc(50% + ${(i - x) * 256}px);top:calc(50% + ${(j - y) * 256}px)">`;
+  map.innerHTML = html;
+}
 // Prescription pickers (pages/rx.py): a ticked row is prescribed and needs its quantity (or price)
 function tick(box) {
   const amount = box.closest('tr').querySelector('.qty');

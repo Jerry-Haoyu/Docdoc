@@ -19,7 +19,7 @@ On an iPhone, open the page in Safari → Share → 添加到主屏幕 to get an
 **Mac app:** `sh scripts/make_app.sh` builds `小诊所.app`. Double-clicking it restarts the server with the code in this
 folder and opens the browser, so it always runs the latest code. Rebuild it only if this folder moves.
 
-**Tests:** `.venv/bin/python3 -m tests.test_search`, `tests.test_visit`, `tests.test_drug`, `tests.test_nurse` and `tests.test_backup` (same way)
+**Tests:** `.venv/bin/python3 -m tests.test_search`, `tests.test_visit`, `tests.test_drug`, `tests.test_nurse`, `tests.test_backup` and `tests.test_settings` (same way)
 
 ## New machine
 
@@ -46,6 +46,8 @@ folder and opens the browser, so it always runs the latest code. Rebuild it only
 - **Backups:** `~/小诊所数据/backups/clinic-<date>.db`, one per day (on start, then checked hourly), the last 60 kept.
   Each is a complete database: to restore, stop the server and copy one over `clinic.db`.
   `EMR_BACKUPS=/Volumes/<USB drive>/小诊所备份` puts them on another disk instead.
+- **Leaves the clinic:** only the address typed for a new patient, sent to OpenStreetMap to draw its map (and to Apple
+  if you click 在 Apple 地图中打开). Names and records never leave this Mac.
 - **Off this Mac:** the backups are on the same disk as the data. Turn on Time Machine with an external drive
   (System Settings → General → Time Machine) so a broken or lost Mac does not lose the records.
 

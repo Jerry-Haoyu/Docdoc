@@ -23,7 +23,7 @@ def nurse_page(q):
     cards = "".join(f'''<button class="card wait" name=v value={vid}><b>{esc(name)}</b> <small>已等{mins}分钟</small>
         <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, _, name, mins in iv_queue())
     return page(f'''<div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
-        <form method=post action=/iv>{cards or "<div class=card>暂无等待注射的病人</div>"}</form>''', refresh=True, title="护士站")
+        <form method=post action=/iv><div id=live>{cards or "<div class=card>暂无等待注射的病人</div>"}</div></form>''', refresh=True, title="护士站")
 
 
 def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
