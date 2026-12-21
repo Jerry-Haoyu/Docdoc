@@ -1,0 +1,61 @@
+"""Nurse side, on the nurse's phone: the IV queue (tap a card = IV set up), and 历史 (the last 15, 撤回 puts one back).
+Both actions show a notification on the doctor's Mac."""
+import subprocess
+
+from ..db import FLUIDS, db
+from ..ui import esc, num, page
+
+
+def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patient id, name, minutes waited)
+    return db.execute("""SELECT v.id, p.id, p.name, CAST((julianday('now', 'localtime') - julianday(v.iv_sent)) * 1440 AS INT)
+        FROM visit v JOIN patient p ON p.id = v.patient_id
+        WHERE v.iv_sent IS NOT NULL AND v.iv_done IS NULL AND v.paid IS NULL ORDER BY v.iv_sent""").fetchall()
+
+
+def iv_lines(vid):  # the IV drugs of a visit, one per line; fluid only if the doctor chose one (默认 = the nurse decides)
+    lines = db.execute("""SELECT d.name, rx.qty, d.unit, rx.fluid, rx.fluid_ml FROM rx JOIN drug d ON d.id = rx.drug_id
+        WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.id""", (vid,))
+    return "<br>".join(f"{esc(n)} {num(qt)}{esc(u)}" + (f" + {FLUIDS[fl]}" if fl is not None else "") + (f" {ml}ml" if ml else "")
+                       for n, qt, u, fl, ml in lines)
+
+
+def nurse_page(q):
+    cards = "".join(f'''<button class="card wait" name=v value={vid}><b>{esc(name)}</b> <small>已等{mins}分钟</small>
+        <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, _, name, mins in iv_queue())
+    return page(f'''<div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
+        <form method=post action=/iv>{cards or "<div class=card>暂无等待注射的病人</div>"}</form>''', refresh=True, title="护士站")
+
+
+def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
+    rows = db.execute("""SELECT v.id, p.name, v.iv_done, v.paid FROM visit v JOIN patient p ON p.id = v.patient_id
+        WHERE v.iv_done IS NOT NULL ORDER BY v.iv_done DESC LIMIT 15""")
+    cards = "".join(f'''<div class=card><div class=head><span><b>{esc(name)}</b> <small>{done[5:16]} 开始输液</small></span>
+        {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><small>{iv_lines(vid)}</small></div>'''
+                    for vid, name, done, paid in rows)
+    return page(f'''<div class=head><h2>历史</h2><a href=/nurse><button class=gray>← 返回</button></a></div>
+        <form method=post action=/iv/undo>{cards or "<div class=card>还没有记录</div>"}</form>''', title="护士站")
+
+
+def notify(vid, title):  # a notification on the doctor's Mac: title + the patient's name
+    name, = db.execute("SELECT name FROM patient JOIN visit ON visit.patient_id = patient.id WHERE visit.id=?", (vid,)).fetchone()
+    subprocess.run(["osascript", "-e", "on run a", "-e", "display notification (item 1 of a) with title (item 2 of a)",
+                    "-e", "end run", name, title])
+
+
+def iv_done(f):  # POST /iv: tapped a card
+    vid = int(f["v"])
+    with db:
+        cur = db.execute("""UPDATE visit SET iv_done = datetime('now', 'localtime')
+            WHERE id=? AND iv_sent IS NOT NULL AND iv_done IS NULL""", (vid,))
+    if cur.rowcount:
+        notify(vid, "输液已开始")
+    return "/nurse"
+
+
+def iv_undo(f):  # POST /iv/undo (撤回): back in the queue, e.g. tapped by mistake
+    vid = int(f["v"])
+    with db:
+        cur = db.execute("UPDATE visit SET iv_done = NULL WHERE id=? AND iv_done IS NOT NULL AND paid IS NULL", (vid,))
+    if cur.rowcount:
+        notify(vid, "护士撤回：重新等待注射")
+    return "/nurse"

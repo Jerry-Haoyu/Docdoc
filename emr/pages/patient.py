@@ -1,0 +1,194 @@
+"""Patient page: header, 病史 timeline + 基础疾病, the 新增病史 / 修改病史 dialog, and the open 病史 with checkout."""
+from . import photo
+
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, SITES, STATES, db, state
+from ..ui import BODY, age, esc, num, options, page, tag
+from .rx import amount, drug_pickers, picker, row, ticked_drugs
+
+
+def new_patient_form():
+    return page('<a href="/">← 首页</a><form class=card method=post action=/patient><h2>新病人</h2>'
+                '<label>姓名 <input name=name required></label>'
+                f'<label>性别 <select name=sex>{options([("男", "男"), ("女", "女")])}</select></label>'
+                '<label>出生日期 <input name=dob type=date></label><label>电话 <input name=phone type=tel></label>'
+                '<label>住址 <input name=address size=40></label><button>创建</button></form>')
+
+
+def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog]
+    if "id" not in q:
+        return new_patient_form()
+    pid = int(q["id"])
+    row = db.execute("SELECT name, sex, dob, phone, address FROM patient WHERE id=?", (pid,)).fetchone()
+    if not row:
+        raise KeyError(pid)
+    name, sex, dob, phone, address = row
+    visits = db.execute("""SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method,
+        (SELECT group_concat(d.name, '、') FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id = visit.id),
+        (SELECT group_concat(c.name, '、') FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id = visit.id)
+        FROM visit WHERE patient_id=? ORDER BY created""", (pid,)).fetchall()
+    vid = int(q.get("v", visits[-1][0])) if visits else None
+    now = tag(state(*visits[-1][5:8])) if visits else ""
+    head = f'''<a href="/">← 首页</a><div class=card><h2>{esc(name)} {now}</h2>
+        性别：{esc(sex or "")} · {age(dob)}岁 · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
+    history = f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div>
+        <div class=diseases>{diseases(pid)}</div></div>'''
+    new = '<button class="big newbtn" onclick="document.getElementById(\'new\').showModal()">新增病史 <span>⊕</span></button>'
+    lists = "".join(f'<datalist id={k}>{"".join(f"<option>{n}" for n, _ in items)}</datalist>' for k, items in (("sites", SITES), ("causes", CAUSES)))
+    dialogs = lists + visit_dialog(pid, name)
+    current = ""
+    if visits:
+        v = {v[0]: v for v in visits}[vid]  # KeyError if v isn't one of this patient's visits
+        current = visit_card(*v[:9])
+        photo.open_visit = vid  # the doctor's phone uploads photos to this record
+        if "edit" in q:
+            dialogs += visit_dialog(pid, name, v) + \
+                "<script>const d = document.getElementById('edit'); d.showModal(); d.querySelectorAll('[name=site], [name=cause]').forEach(show)</script>"
+    return page(head + history + new + current + dialogs)
+
+
+def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; dot colour = that visit's state
+    boxes = ""
+    for i, (vid, created, site, cause, note, sent, done, paid, _, drugs, ops) in enumerate(visits):
+        col = f"grid-column:{i + 1}"
+        note = note or ""
+        boxes += (f'<a class="box {"down" if i % 2 else "up"} {"sel" if vid == selected else ""}" style="{col}" href="/p?id={pid}&v={vid}" onclick="node(this, event)">'
+                  f'<b>{created[:10]}</b> {esc(" · ".join(filter(None, (site, cause))))}<br>{esc(note[:24] + ("…" if len(note) > 24 else ""))}'
+                  f'<br><small>{esc("、".join(filter(None, (drugs, ops))))}</small></a>'
+                  f'<div class="dot {STATES[state(sent, done, paid)][1]}" style="{col}"></div>')
+    return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
+
+
+def diseases(pid):  # 基础疾病: this patient's list (✕ removes) + pick one from the settings list to add
+    mine = db.execute("""SELECT c.id, c.name FROM patient_disease pd JOIN choice c ON c.id = pd.choice_id
+        WHERE pd.patient_id=? ORDER BY c.name""", (pid,)).fetchall()
+    items = "".join(f"<li>{esc(n)} <button class=link name=del value={i}>✕</button>" for i, n in mine)
+    pick = options(db.execute("""SELECT id, name FROM choice WHERE kind = 'disease' AND NOT deleted
+        AND id NOT IN (SELECT choice_id FROM patient_disease WHERE patient_id=?) ORDER BY name""", (pid,)))
+    return f'''<form method=post action=/disease><input type=hidden name=id value={pid}><b>基础疾病：</b><ol>{items}</ol>
+        <select name=c>{pick}</select><br><button class=gray>⊕ 新增基础疾病</button></form>'''
+
+
+def visit_card(vid, created, site, cause, note, sent, done, paid, method):
+    s = state(sent, done, paid)
+    rxs = db.execute("""SELECT d.name, rx.qty, d.unit, rx.fluid, rx.fluid_ml, rx.qty * rx.price, d.route = 1 FROM rx
+        JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id=? ORDER BY rx.id""", (vid,)).fetchall()
+    ops = db.execute("SELECT c.name, op.price FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id=? ORDER BY op.id", (vid,)).fetchall()
+    nurse = "<small>默认</small>"  # IV fluid left to the nurse
+    rows = "".join(f'<tr><td>{esc(n)}<td>{num(qt)}{esc(u)}<td>{FLUIDS[fl] if fl is not None else nurse if iv else ""}'
+                   f'<td>{f"{ml}ml" if ml else nurse if iv else ""}<td>¥{cost:.2f}' for n, qt, u, fl, ml, cost, iv in rxs)
+    rows += "".join(f"<tr><td>🩺 {esc(n)}<td><td><td><td>¥{p:.2f}" for n, p in ops)
+    total = sum(r[5] for r in rxs) + sum(p for _, p in ops)
+    hidden = f"<input type=hidden name=v value={vid}>"
+    send = f'<form method=post action=/send_iv>{hidden}<button class="big orange">准备静脉注射</button></form>' \
+        if s == 0 and any(r[6] for r in rxs) else ""
+    pay = f'''<form method=post action=/pay class=pay>{hidden}
+        <button class="big green" name=method value=0>现金结账 ¥{total:.2f}</button>
+        <button class="big blue" name=method value=1>电子结账 ¥{total:.2f}</button></form>''' if s < 3 \
+        else f"<p>已结账（{PAY_METHODS[method]}）¥{total:.2f}</p>"
+    return f'''<div class=card><div class=head><h3>病史 {created[:16]}</h3>{tag(s)}</div>
+        <p>疾病定位：<b>{esc(site or "")}</b> · 疾病成因：<b>{esc(cause or "")}</b></p><p class=dx-text>{esc(note or "")}</p>
+        <table><tr><th>项目<th>剂量<th>溶媒<th>溶媒量<th>金额{rows}</table><br>{send}{pay}
+        <h3>图片</h3><iframe class=photos src="/photos?v={vid}"></iframe></div>'''
+
+
+def visit_dialog(pid, name, v=None):
+    """新增病史 (v None) or 修改病史 (v = a row of patient_page's visits query).
+    Ticked drugs and surgeries are the 处方 (see rx.py); the rest stay hidden until searched for."""
+    vid, created, site, cause, note, _, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
+    key = "edit" if v else "new"  # dialog id, and prefix of its table ids (both dialogs can be on the page)
+    chosen = {d: (q, fl, ml) for d, q, fl, ml in db.execute("SELECT drug_id, qty, fluid, fluid_ml FROM rx WHERE visit_id=?", (vid,))}
+    ops = "".join(row(i, f"o{i}", p is not None, esc(n), amount(f"p{i}", p, "价格（元）", p is not None))
+                  for i, n, p in db.execute("""SELECT c.id, c.name, op.price FROM choice c LEFT JOIN op ON op.choice_id = c.id AND op.visit_id = ?
+                      WHERE c.kind = 'surgery' AND (NOT c.deleted OR op.id IS NOT NULL) ORDER BY c.name""", (vid,)))
+    rx = "<p>已结账，处方不可修改</p>" if paid else \
+        f'<div class=pick>{drug_pickers(key, chosen, combos=True)}{picker(key + "op", "surgeries", ops, "简单普通外科手术")}</div>'
+    causes = "".join(f'<button type=button class=cbox data-cause="{c}"><span>{icon}</span>{c}</button>' for c, icon in CAUSE_ICONS.items())
+    # Enter would submit half-filled; only the textarea (new line) and Chinese input (picks a character) may use it
+    return f'''<dialog id={key}><form method=post action=/visit onkeydown="return event.key != 'Enter' || event.isComposing || event.target.tagName == 'TEXTAREA'">
+<input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
+<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"}</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
+<div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
+  <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
+  <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>
+  <textarea name=note placeholder="诊断" autofocus>{esc(note or "")}</textarea></div>
+{rx}<button class=big>{"保存修改" if v else "创建病史"}</button></form></dialog>'''
+
+
+# ---------- POST actions: take form dict, return where to redirect ----------
+
+def back(vid):  # the patient page with this visit open
+    row = db.execute("SELECT patient_id FROM visit WHERE id=?", (vid,)).fetchone()
+    if not row:
+        raise KeyError(vid)
+    return f"/p?id={row[0]}&v={vid}"
+
+
+def add_patient(f):  # POST /patient
+    if f.get("sex") not in (None, "男", "女"):
+        raise ValueError(f["sex"])
+    with db:
+        cur = db.execute("INSERT INTO patient(name, sex, dob, phone, address) VALUES(?,?,?,?,?)",
+                         (f["name"], f.get("sex"), f.get("dob"), f.get("phone"), f.get("address")))
+    return f"/p?id={cur.lastrowid}"
+
+
+def prescription(f, vid):  # the dialog's form -> (rx lines, surgeries); a drug already in this visit keeps its old price
+    old = dict(db.execute("SELECT drug_id, price FROM rx WHERE visit_id=?", (vid,)))
+    lines = [(did, qty, old.get(did, price), fluid, ml) for did, price, qty, fluid, ml in ticked_drugs(f)]
+    ops = []
+    for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
+        if f"o{sid}" in f:  # ticked; the doctor sets the price
+            price = float(f[f"p{sid}"])
+            if not 0 <= price < 1e6:
+                raise ValueError("bad price")
+            ops.append((sid, price))
+    return lines, ops
+
+
+def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) changes to one; a paid one keeps its 处方
+    pid, vid = int(f["id"]), int(f["v"]) if "v" in f else None
+    texts = [f.get(k, "").strip() for k in ("site", "cause", "note")]
+    with db:
+        if vid is None:
+            vid = db.execute("INSERT INTO visit(patient_id, site, cause, note) VALUES(?,?,?,?)", (pid, *texts)).lastrowid
+            paid = None
+        else:
+            row = db.execute("SELECT paid FROM visit WHERE id=? AND patient_id=?", (vid, pid)).fetchone()
+            if not row:
+                raise KeyError(vid)
+            paid = row[0]
+            db.execute("UPDATE visit SET site=?, cause=?, note=? WHERE id=?", (*texts, vid))
+        if not paid:
+            lines, ops = prescription(f, vid)
+            db.execute("DELETE FROM rx WHERE visit_id=?", (vid,))
+            db.execute("DELETE FROM op WHERE visit_id=?", (vid,))
+            db.executemany("INSERT INTO rx(visit_id, drug_id, qty, price, fluid, fluid_ml) VALUES(?,?,?,?,?,?)", [(vid, *x) for x in lines])
+            db.executemany("INSERT INTO op(visit_id, choice_id, price) VALUES(?,?,?)", [(vid, *x) for x in ops])
+    return back(vid)
+
+
+def edit_diseases(f):  # POST /disease: ✕ removes one, ⊕ adds the selected one
+    pid = int(f["id"])
+    with db:
+        if "del" in f:
+            db.execute("DELETE FROM patient_disease WHERE patient_id=? AND choice_id=?", (pid, int(f["del"])))
+        else:
+            db.execute("INSERT OR IGNORE INTO patient_disease SELECT ?, id FROM choice WHERE id=? AND kind = 'disease'", (pid, int(f["c"])))
+    return f"/p?id={pid}"
+
+
+def send_iv(f):  # POST /send_iv (准备静脉注射): puts the visit in the nurse queue
+    with db:
+        db.execute("""UPDATE visit SET iv_sent = datetime('now', 'localtime') WHERE id=? AND iv_sent IS NULL AND paid IS NULL
+            AND EXISTS (SELECT 1 FROM rx JOIN drug d ON d.id = drug_id WHERE visit_id = visit.id AND d.route = 1)""", (int(f["v"]),))
+    return back(int(f["v"]))
+
+
+def pay(f):  # POST /pay: 现金结账 (method 0) or 电子结账 (method 1)
+    method = int(f["method"])
+    if method not in (0, 1):
+        raise ValueError(method)
+    with db:
+        db.execute("UPDATE visit SET paid = datetime('now', 'localtime'), pay_method=? WHERE id=? AND paid IS NULL",
+                   (method, int(f["v"])))
+    return back(int(f["v"]))

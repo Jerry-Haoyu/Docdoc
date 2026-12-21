@@ -1,0 +1,73 @@
+"""Database: one SQLite file, its schema, and the fixed lists that numeric columns index into.
+
+The real data is ~/小诊所数据/clinic.db: outside the code folder (which syncs to iCloud, bad for a live database) so that
+moving or deleting the code never touches it. Dummy data instead: EMR_DB=test.db (see scripts/seed.py).
+Never delete or rebuild clinic.db: a schema change must come with an ALTER TABLE for databases that already exist.
+Every `with db:` block is one transaction, written to disk when it ends. Daily copies: see backup.py."""
+import os, sqlite3
+from pathlib import Path
+
+# visit.site / visit.cause: picked from these (or typed freely); the portal pie counts anything else as 其他
+SITES = [("呼吸系统", "#ef4444"), ("消化系统", "#f59e0b"), ("内分泌", "#a855f7"), ("泌尿与生殖", "#06b6d4"),
+         ("皮肤", "#f472b6"), ("循环系统", "#22c55e"), ("神经系统", "#eab308"), ("其他", "#9ca3af")]
+CAUSES = [("感染性", "#2563eb"), ("损伤与中毒", "#92400e"), ("肿瘤", "#111827"), ("免疫", "#65a30d"), ("其他", "#d1d5db")]
+CAUSE_ICONS = {"感染性": "🦠", "损伤与中毒": "🩹", "肿瘤": "🧬", "免疫": "🛡️", "其他": "❓"}  # pictures in the 病史 dialog
+ROUTES = ["口服", "静脉注射", "外用"]  # drug.route = index here
+FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠"]  # rx.fluid = index here
+FLUID_ML = [100, 250, 500]
+PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
+STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green")]
+
+DB_PATH = os.environ.get("EMR_DB") or str(Path.home() / "小诊所数据" / "clinic.db")
+Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+db = sqlite3.connect(DB_PATH)
+db.executescript("""
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS patient(
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, sex TEXT, dob TEXT, phone TEXT, address TEXT);
+CREATE TABLE IF NOT EXISTS drug(
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, maker TEXT, unit TEXT NOT NULL,
+    route INTEGER NOT NULL DEFAULT 0,   -- index into ROUTES; 1 = IV drip
+    price REAL NOT NULL DEFAULT 0,      -- yuan per unit
+    cost REAL,                          -- what the clinic pays per unit (optional)
+    note TEXT,
+    deleted INTEGER NOT NULL DEFAULT 0);  -- deleted drugs are hidden but kept, so old prescriptions still name them
+CREATE TABLE IF NOT EXISTS choice(      -- the lists edited on the settings page
+    id INTEGER PRIMARY KEY, kind TEXT NOT NULL,  -- 'disease' (基础疾病) or 'surgery' (简单普通外科手术)
+    name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS patient_disease(
+    patient_id INTEGER NOT NULL REFERENCES patient, choice_id INTEGER NOT NULL REFERENCES choice,
+    PRIMARY KEY (patient_id, choice_id));
+CREATE TABLE IF NOT EXISTS visit(       -- one 病史; its state is implied by which timestamps are set (see state())
+    id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patient,
+    created TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    site TEXT, cause TEXT, note TEXT,   -- 疾病定位, 疾病成因, 诊断
+    iv_sent TEXT, iv_done TEXT, paid TEXT, pay_method INTEGER);
+CREATE TABLE IF NOT EXISTS rx(          -- one drug in a visit; an IV line iff the drug is 静脉注射 (route 1)
+    id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, drug_id INTEGER NOT NULL REFERENCES drug,
+    qty REAL NOT NULL, price REAL NOT NULL,   -- price per unit at the time of prescribing
+    fluid INTEGER, fluid_ml INTEGER);      -- IV only; NULL = 默认: the nurse decides
+CREATE TABLE IF NOT EXISTS photo(       -- pictures from the doctor's phone, e.g. records from another hospital
+    id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit,
+    created TEXT NOT NULL DEFAULT (datetime('now', 'localtime')), mime TEXT NOT NULL, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS combo(       -- 联合用药: a named set of drugs, prescribed with one tick (e.g. 炎1)
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS combo_drug(  -- one drug of a combo, with the quantity it fills in
+    combo_id INTEGER NOT NULL REFERENCES combo ON DELETE CASCADE, drug_id INTEGER NOT NULL REFERENCES drug,
+    qty REAL NOT NULL, PRIMARY KEY (combo_id, drug_id));  -- no IV fluid: that is chosen when prescribing
+CREATE TABLE IF NOT EXISTS op(          -- one surgery in a visit, priced by the doctor
+    id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, choice_id INTEGER NOT NULL REFERENCES choice,
+    price REAL NOT NULL);
+""")
+
+
+def state(iv_sent, iv_done, paid):  # index into STATES
+    return 3 if paid else 2 if iv_done else 1 if iv_sent else 0
+
+
+def history_matrix(pid):
+    """For ML: rows = all drugs (by id), columns = this patient's visits (oldest first); 1 = prescribed."""
+    drugs = [d for d, in db.execute("SELECT id FROM drug ORDER BY id")]
+    visits = [v for v, in db.execute("SELECT id FROM visit WHERE patient_id=? ORDER BY created", (pid,))]
+    given = set(db.execute("SELECT drug_id, visit_id FROM rx JOIN visit ON visit.id = visit_id WHERE patient_id=?", (pid,)))
+    return [[int((d, v) in given) for v in visits] for d in drugs]

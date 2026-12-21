@@ -1,0 +1,88 @@
+/* All styling; ui.page() puts it in every page. */
+*{box-sizing:border-box}
+body{font:15px -apple-system,sans-serif;max-width:80em;margin:auto;padding:1em;background:#f4f5f7;color:#222}
+a{color:#2563eb;text-decoration:none}
+h2,h3{margin:.2em 0 .5em}
+.card,.block{background:#fff;border-radius:10px;padding:1em;margin:.8em 0;box-shadow:0 1px 3px #0002}
+table{border-collapse:collapse;width:100%}
+th,td{padding:.45em;border-bottom:1px solid #e5e7eb;text-align:left}
+th{position:sticky;top:0;background:#fff;z-index:1}
+tr{position:relative} a.row::after{content:"";position:absolute;inset:0}  /* whole table row clickable */
+button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:.15em 0}
+.big{width:100%;padding:1em;font-size:1.15em}
+input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}
+.search{width:100%;padding:.6em}
+.qty{width:6.5em}
+label{display:block;margin:.5em 0}
+small{color:#6b7280}
+.tag{padding:.15em .6em;border-radius:1em;font-size:.85em;white-space:nowrap;color:#fff}
+.orange{background:#f97316}.blue{background:#3b82f6}.green{background:#16a34a}.red{background:#dc2626}.gray{background:#6b7280}
+button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
+.head{display:flex;justify-content:space-between;align-items:center;gap:.5em}
+.head .search{flex:1;width:auto}
+.pay{display:flex;gap:1em}
+.wait{display:block;background:#fdba74;color:#222}
+button.card{width:100%;text-align:left}button.card:active{filter:brightness(.9)}  /* nurse: the whole card is the button */
+.totals{text-align:right;font-size:13px;color:#4b5563}
+.bare{background:#fff;padding:0;margin:0}
+/* main portal: two columns of blocks filling the window */
+.portal{display:grid;grid-template-columns:3fr 2fr;gap:1em;height:calc(100vh - 2em)}
+.col{display:flex;flex-direction:column;gap:1em;min-height:0}
+.col>.block{margin:0;display:flex;flex-direction:column;min-height:0;flex:1}
+.col>.data{flex:none}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:1em}
+.tile{margin:0;display:flex;justify-content:center;align-items:center;gap:.4em;padding:1.1em;font-size:1.4em;font-weight:bold;color:inherit}
+.off{opacity:.4}
+.scroll{flex:1;overflow:auto;min-height:0;margin-top:.6em}
+iframe{flex:1;border:0;width:100%}
+.charts{display:grid;grid-template-columns:auto auto 1fr;gap:2em;align-items:start}
+.piebox{display:flex;flex-direction:column;align-items:center;gap:.4em}
+.pie{width:120px;height:120px;border-radius:50%}
+.legend{font-size:12px;display:grid;grid-template-columns:auto auto;gap:0 .8em}
+/* patient page */
+.hist{display:flex;gap:1.5em}
+.hist>div:first-child{flex:1;min-width:0}
+.diseases{width:15em;flex:none;border-left:1px solid #e5e7eb;padding-left:1em}
+.newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;
+        font-size:1.4em;padding:.6em 1em;margin:.8em 0}
+/* timeline: one grid; row 1 = boxes above, row 2 = arrow line + dots, row 3 = boxes below */
+.tl{display:grid;grid-template-rows:auto 16px auto;grid-auto-columns:12em;gap:6px 10px;overflow-x:auto;padding:.5em 0}
+.line{grid-row:2;align-self:center;border-top:2px solid #6b7280;position:relative}
+.line::after{content:"";position:absolute;right:-2px;top:-8px;border:7px solid transparent;border-left:12px solid #6b7280;border-right:0}
+.dot{grid-row:2;place-self:center;width:12px;height:12px;border-radius:50%;z-index:1}
+.box{position:relative;display:block;color:inherit;border:1px solid #9ca3af;border-radius:8px;padding:.5em;font-size:13px}
+.box.sel{border:2px solid #2563eb}
+.up{grid-row:1;align-self:end}.down{grid-row:3;align-self:start}
+.up::after,.down::after{content:"";position:absolute;left:50%;margin-left:-6px;border:6px solid transparent}
+.up::after{top:100%;border-top-color:#9ca3af}.down::after{bottom:100%;border-bottom-color:#9ca3af}
+/* photos */
+.photos{width:100%;height:150px;flex:none}
+.thumb{height:130px;margin:0 6px 6px 0;border-radius:6px;border:1px solid #ddd}
+.cam{display:block;text-align:center;background:#2563eb;color:#fff;border-radius:10px;padding:2.5em 1em;font-size:1.4em;margin:.8em 0}
+/* 新增病史 dialog */
+dialog{width:min(72em,96vw);max-height:94vh;border:0;border-radius:12px;padding:1.2em}
+dialog::backdrop{background:#0006}
+.x{background:none;color:#222;font-size:1.6em;padding:0 .3em}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:.8em 0}
+.pick .scroll{max-height:28vh;margin:0}
+.tick{width:1.2em;height:1.2em;vertical-align:middle}
+.combo td{background:#eff6ff}.combo .lines{margin:.3em 0 0 1.5em;font-size:13px;color:#4b5563}  /* drugs of a 联合用药, indented */
+.dx{display:grid;grid-template-columns:200px 1fr 1.5fr;gap:1em;align-items:end}
+.dx input{width:100%;margin-top:.6em}.dx textarea{align-self:stretch;resize:none}
+/* human model (assets/body.svg): the part matching 疾病定位 turns orange; overlapping shapes keep a little depth */
+.body{width:200px;cursor:pointer}
+.body [data-site]:hover{opacity:.8}
+.body .on path{fill:#f97316;fill-opacity:.8}
+.body [data-site="皮肤"].on path{fill:#fdba74;fill-opacity:.5}
+.dx-text{white-space:pre-wrap}
+/* 疾病成因 pictures, right of the human model */
+.causes{display:grid;grid-template-columns:repeat(3,1fr);gap:.5em}
+.cbox{display:flex;flex-direction:column;align-items:center;gap:.2em;aspect-ratio:1;justify-content:center;margin:0;
+      background:#fff;color:#222;border:2px solid #e5e7eb;font-size:13px}
+.cbox span{font-size:2.6em;line-height:1;pointer-events:none}.cbox:hover{background:#f9fafb}
+.cbox.on{border-color:#f97316;background:#ffedd5}
+/* 新增药品 dialog: 2 columns; optional boxes in gray */
+#newdrug{width:min(44em,96vw)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1.2em 0}
+.grid2 input{width:100%;padding:.7em}
+.optional input{border-color:#e5e7eb;background:#fafafa}

@@ -1,0 +1,70 @@
+# 小诊所 EMR
+
+A small clinic record system. The doctor's Mac runs a Python web server; the nurse's phone and the doctor's phone just use a browser.
+
+## Run
+
+    uv venv && uv pip install --python .venv -r requirements.txt   # once: .venv with the Python in .python-version
+    .venv/bin/python3 -m emr              # real data (what 小诊所.app runs)
+
+    .venv/bin/python3 -m scripts.seed     # dummy data in test.db (deletes the old test.db, never clinic.db)
+    EMR_DB=test.db .venv/bin/python3 -m emr   # run on the dummy data instead
+
+- Doctor (Mac): http://localhost/
+- Nurse (phone, same Wi-Fi): http://xiaoyiyuan.local/nurse
+- Doctor's phone (photos): http://xiaoyiyuan.local/camera
+
+On an iPhone, open the page in Safari → Share → 添加到主屏幕 to get an app icon.
+
+**Mac app:** `sh scripts/make_app.sh` builds `小诊所.app`. Double-clicking it restarts the server with the code in this
+folder and opens the browser, so it always runs the latest code. Rebuild it only if this folder moves.
+
+**Tests:** `.venv/bin/python3 -m tests.test_search`, `tests.test_visit`, `tests.test_drug`, `tests.test_nurse` and `tests.test_backup` (same way)
+
+## New machine
+
+1. **Old Mac:** quit the server (`lsof -ti tcp:80 | xargs kill`), so the two Macs don't both answer to xiaoyiyuan.local.
+2. **Code and environment**, in Terminal (if `git` is missing, macOS offers to install it; uv: https://docs.astral.sh/uv/):
+
+       git clone <this repo> doc_doc && cd doc_doc
+       uv venv && uv pip install --python .venv -r requirements.txt   # downloads Python 3.11 if missing
+       sh scripts/make_app.sh                           # builds 小诊所.app for this Mac (it remembers this folder)
+
+3. **Data:** git never has it (`*.db` is in `.gitignore`). Copy the whole `~/小诊所数据` folder from the old Mac to the
+   same place (in Finder: Go → Home), while the server is stopped; or copy the newest backup and rename it `clinic.db`.
+   Skip this to start with an empty clinic.
+4. **First start:** double-click `小诊所.app`. If macOS asks whether python3 may accept incoming connections, choose
+   Allow, or the phones cannot connect. To get the "输液已开始" pop-ups, allow notifications for Script Editor
+   (System Settings → Notifications).
+5. **Phones:** nothing to change. They use xiaoyiyuan.local, which now points to the new Mac.
+
+## Data
+
+- **Real data:** `~/小诊所数据/clinic.db`: patients, records, drugs and photos, all in this one file. It is kept outside
+  this code folder on purpose, because the Desktop syncs to iCloud (bad for a live database), and so that moving or
+  deleting the code never touches the data. Each save is written to disk immediately.
+- **Backups:** `~/小诊所数据/backups/clinic-<date>.db`, one per day (on start, then checked hourly), the last 60 kept.
+  Each is a complete database: to restore, stop the server and copy one over `clinic.db`.
+  `EMR_BACKUPS=/Volumes/<USB drive>/小诊所备份` puts them on another disk instead.
+- **Off this Mac:** the backups are on the same disk as the data. Turn on Time Machine with an external drive
+  (System Settings → General → Time Machine) so a broken or lost Mac does not lose the records.
+
+## Layout
+
+    emr/              the server (Python)
+      __main__.py     HTTP server: URL -> function tables, the xiaoyiyuan.local name
+      db.py           SQLite schema, and the fixed lists that columns refer to
+      search.py       fuzzy search: pinyin, initials, typos
+      ui.py           page wrapper and small HTML helpers
+      backup.py       daily copies of the database
+      pages/          one module per screen: portal, patient, drug, combo (联合用药), nurse, settings, photo;
+                      rx.py = the prescription pickers shared by the 病史 dialog and 联合用药
+    assets/           sent to the browser as-is: style.css, app.js, body.svg (the human model)
+    scripts/          seed.py (dummy data), make_app.sh (the Mac app)
+    tests/
+
+## Credits
+
+`assets/body.svg` is [Human anatomy organs](https://commons.wikimedia.org/wiki/File:202403_human_anatomy_organs.svg)
+by DataBase Center for Life Science (DBCLS), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Changed: parts grouped by 疾病定位, brain = 神经系统, heart enlarged, pancreas drawn in, cropped to head-to-hips.
