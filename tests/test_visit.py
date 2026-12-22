@@ -85,6 +85,28 @@ for bad in ({"spec": "0.75"}, {"spec": "0", "spec_unit": "g"}, {"spec": "-1", "s
     except ValueError:
         pass
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v4,))  # out of the way of the checks below
+# IV: several drugs in one bottle (添加药剂: b<id> = the drug whose bottle it shares), sharing that drug's fluid
+with db:
+    db.execute("INSERT INTO drug(id, name, unit, route, price) VALUES(31, '地塞米松', 'mg', 1, 1), (32, '维生素C', 'g', 1, 2), (33, '利巴韦林', '支', 1, 3)")
+bv = int(save_visit({"id": "1", "t1": "on", "q1": "2", "f1": "0", "m1": "250",
+                     "t31": "on", "q31": "5", "b31": "1", "f31": "3", "m31": "500",  # its own fluid is ignored: it shares 头孢's
+                     "t32": "on", "q32": "1", "b32": "31",                          # into 地塞米松's, which is 头孢's: 头孢's
+                     "t33": "on", "q33": "1", "f33": "1", "m33": "100"}).split("v=")[1])
+assert db.execute("SELECT drug_id, fluid, fluid_ml, bottle FROM rx WHERE visit_id=? ORDER BY drug_id", (bv,)).fetchall() == \
+    [(1, 0, 250, None), (31, 0, 250, 1), (32, 0, 250, 1), (33, 1, 100, None)]
+from emr.pages.nurse import iv_lines
+assert iv_lines(bv) == "头孢 2g + 地塞米松 5mg + 维生素C 1g + 0.9%氯化钠 250ml<br>利巴韦林 1支 + 5%葡萄糖 100ml"  # one line per bottle
+cardb = visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (bv,)).fetchone())
+assert "<tr><td>头孢<td>2g<td>0.9%氯化钠<td>250ml" in cardb and "<tr><td>↳ 地塞米松<td>5mg<td colspan=2><small>↑ 同瓶</small>" in cardb
+html = patient_page({"id": "1", "v": str(bv), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: still together
+assert "<tr data-id=31 data-bottle=1 class=member>" in html and "<input type=hidden name=b31 value=1>" in html
+assert "<tr data-id=1>" in html and "name=b1 " not in html  # 头孢 is the bottle's first
+for odd in ({"b31": "2"}, {"b31": "33"}, {"b31": "31"}):  # into a drug that's not IV (布洛芬) / not ticked / itself: its own bottle
+    save_visit({"id": "1", "v": str(bv), "t1": "on", "q1": "2", "t31": "on", "q31": "5", "f31": "3", "m31": "500", **odd})
+    assert db.execute("SELECT fluid, fluid_ml, bottle FROM rx WHERE visit_id=? AND drug_id = 31", (bv,)).fetchone() == (3, 500, None), odd
+save_visit({"id": "1", "v": str(bv), "t1": "on", "q1": "2", "b1": "31", "t31": "on", "q31": "5", "b31": "1"})  # each in the other's: no loop
+assert sorted(db.execute("SELECT drug_id, bottle FROM rx WHERE visit_id=?", (bv,)).fetchall()) in ([(1, 31), (31, None)], [(1, None), (31, 1)])
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (bv,))  # out of the way of the checks below
 # vital signs: empty = 未测量; out of range or half a blood pressure refused
 from emr.pages.patient import patient_page, vitals_text
 vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
@@ -144,7 +166,7 @@ v3 = int(save_visit({"id": "1", "note": "主诉：\r\n诊断：\r\n体格检查�
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("",)  # counts as nothing written
 save_visit({"id": "1", "v": str(v3), "note": "主诉：咳嗽3天\r\n诊断：上感\r\n体格检查：咽红\r\n"})
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽3天\n诊断：上感\n体格检查：咽红",)
-assert "主诉：咳嗽3天" in patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("id=edit")[1]  # editing shows what was written
+assert "主诉：咳嗽3天" in patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("<dialog id=edit>")[1]  # editing shows what was written
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v3,))  # out of the way of the checks below
 save_history({"id": "1", "history": "家族史：\r\n手术或者外伤史：\r\n"})
 assert db.execute("SELECT history FROM patient WHERE id = 1").fetchone() == (None,)

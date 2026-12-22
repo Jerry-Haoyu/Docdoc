@@ -13,6 +13,12 @@ tfoot td{position:sticky;bottom:0;background:#fff;border-bottom:0;padding:.6em 0
         font-size:1.1em;font-weight:bold;text-align:center;box-shadow:0 2px 6px #2563eb55}
 .addnew:hover{background:#1d4ed8}
 .adddrug dialog{width:min(30em,90vw)}  /* 这个药品不存在: pick its 种类 */
+/* IV: several drugs in one bottle (＋添加药剂) */
+.addmed{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:.1em .5em;font-size:13px;margin:0 0 0 .3em}
+tr:not(:has(.tick:checked)) .addmed,.member .addmed,.samebottle,.member select{display:none}
+.member .samebottle{display:inline;color:#047857;font-size:13px}
+.member td{background:#f0fdf4}.member td:nth-child(2)::before{content:"↳ ";color:#6b7280}
+tr.joining td{background:#fef9c3}
 .dname{cursor:pointer;user-select:none}.dname:hover{text-decoration:underline dotted}  /* double-click: edit the drug */
 .editdrug{width:min(34em,92vw)}
 .chip{background:#eef2ff;color:#1e40af;border:1px solid #c7d2fe;padding:.1em .5em;margin:0 0 0 .3em;font-size:13px}  /* 常用剂量 */

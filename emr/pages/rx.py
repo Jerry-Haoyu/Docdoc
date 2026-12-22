@@ -7,9 +7,9 @@ from ..db import FLUID_ML, FLUIDS, ROUTES, combo_total, db
 from ..ui import dose, esc, num, options, search_box
 
 
-def row(i, tick, chosen, *cells):  # rows not ticked stay hidden until the search box finds them
-    return (f'<tr data-id={i}{"" if chosen else " hidden"}><td><input type=checkbox class=tick name={tick} onchange="tick(this)"'
-            f'{" checked" if chosen else ""}>' + "".join(f"<td>{c}" for c in cells))
+def row(i, tick, chosen, *cells, attrs=""):  # rows not ticked stay hidden until the search box finds them
+    return (f'<tr data-id={i}{attrs}{"" if chosen else " hidden"}><td><input type=checkbox class=tick name={tick} '
+            f'onchange="tick(this); joinMaybe(this)"{" checked" if chosen else ""}>' + "".join(f"<td>{c}" for c in cells))
 
 
 def amount(name, value, placeholder, chosen, positive=False):  # typing in it ticks the row; a ticked row needs it
@@ -48,22 +48,26 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, common=None, spec=None
     """One drug in a picker; chosen: (qty, fluid, ml) if ticked, else None. common: its 常用剂量 ("1 2 5"), shown as buttons
     next to the quantity box (preset() in app.js); ticking the row fills in the first (tick()). spec: its 规格, shown after the
     box (× 0.75g), since the quantity counts units. Double-clicking the name edits these (editDrug() in app.js)."""
-    qty, fl, ml = chosen or (None, None, None)
+    qty, fl, ml, bottle = (*chosen, None)[:4] if chosen else (None,) * 4  # bottle: see below
     chips = "".join(f'<button type=button class=chip data-qty="{num(q)}" onclick="preset(this)">{num(q)}{esc(unit)}</button>'
                     for q in presets(common))
-    fluid = f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> ' \
-            f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
-        if route == 1 and fluids else ""
+    # IV, in the 病史 dialog: its fluid, and ＋添加药剂 to put other IV drugs in the same bottle (joinStart() in app.js). A drug in
+    # another's bottle (bottle = that drug's id, form field b<id>) shows 同瓶 instead of its own fluid (see .member in the CSS).
+    fluid = (f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> '
+             f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>'
+             f'<button type=button class=addmed onclick="joinStart(this)">＋添加药剂</button>'
+             f'<span class=samebottle>同瓶 <button type=button class=link onclick="leave(this.closest(\'tr\'))">移出</button>'
+             + (f"<input type=hidden name=b{i} value={bottle}>" if bottle else "") + "</span>") if route == 1 and fluids else ""
     edit = (f'<span class=dname ondblclick="editDrug(this)" title="双击修改单位、规格、常用剂量" data-name="{esc(name)}" data-unit="{esc(unit or "")}" '
             f'data-spec="{num(spec) if spec else ""}" data-spec-unit="{esc(spec_unit or "")}" data-presets="{esc(common or "")}" '
             f'data-fluids={int(fluids)}>{esc(name)}</span>')
     return row(i, f"t{i}", chosen is not None, edit, esc(maker or ""),
                amount(f"q{i}", qty, unit, chosen is not None, positive=True) + (f" <small>× {num(spec)}{esc(spec_unit or '')}</small>" if spec else "")
-               + chips, fluid)
+               + chips, fluid, attrs=f" data-bottle={bottle} class=member" if bottle and route == 1 and fluids else "")
 
 
 def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  # never changed in here, so the shared {} is safe
-    """The 静脉注射 / 口服 / 外用 pickers. chosen: {drug id: (qty, fluid, ml)} already ticked (shown even if the drug was deleted since).
+    """The 静脉注射 / 口服 / 外用 pickers. chosen: {drug id: (qty, fluid, ml[, bottle])} already ticked (shown even if the drug was deleted since).
     combos=True: 联合用药 are listed too, as a block above the drugs; ticking one (form field c<id>) ticks all its drugs (in whichever
     picker they are). chosen_combos: {id: (name, price)} of those already in the visit, shown ticked at the price they were
     prescribed at, even if the combo was emptied or deleted since (so saving again keeps them; untick to remove).
@@ -74,6 +78,7 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  
         if deleted and i not in chosen:
             continue
         rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, common, spec, su)
+    # (a shared bottle's other drugs are put back under its first by seat() in app.js when the page opens)
     if combos:
         current = db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall()
         for cid, (name, price) in chosen_combos.items():  # deleted since it was prescribed: no drugs to fill in, but still on the bill

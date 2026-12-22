@@ -57,7 +57,7 @@ did = db.execute("SELECT id FROM drug WHERE name = '阿莫西林'").fetchone()[0
 assert where == f"/drug/row?id={did}&fluids=1"
 assert db.execute("SELECT maker, unit, route, price, cost FROM drug WHERE id=?", (did,)).fetchone() == (None, "", 1, 0, None)
 html = drug_row_page({"id": str(did), "fluids": "1"})
-assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
+assert f"name=t{did} onchange=\"tick(this); joinMaybe(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
 assert f"name=f{did}" not in drug_row_page({"id": str(did), "fluids": "0"})  # in the 联合用药 form: no IV fluid
 assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
 # 常用剂量: stored tidy, shown as buttons next to the quantity; a drug added from a picker comes ticked at the first (the default)

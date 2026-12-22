@@ -11,6 +11,7 @@ async function filter(input) {
   const kept = tbody.all.filter(row => row.querySelector('.tick:checked') && !rows.includes(row));  // ticked rows stay, on top
   for (const row of tbody.all) row.hidden = true;
   for (const row of [...kept, ...rows]) { row.hidden = false; tbody.append(row); }
+  for (const m of tbody.querySelectorAll('tr[data-bottle]')) seat(m);  // a shared bottle stays together
   const add = input.parentNode.querySelector('.adddrug');
   if (add) missing(add, q, ids);
 }
@@ -38,6 +39,7 @@ async function newDrug(button) {  // its 种类 picked: make the drug (name only
     tbody.insertAdjacentHTML('afterbegin', await r.text());  // the answer is the new row (drug.drug_row_page)
     const row = tbody.firstElementChild;
     if (tbody.all) tbody.all.unshift(row);
+    joinMaybe(row);  // added while a bottle is being filled: it goes in
     button.closest('dialog').close();
     add.hidden = true;
     unit.value = common.value = spec.value = specUnit.value = '';
@@ -48,6 +50,55 @@ async function newDrug(button) {  // its 种类 picked: make the drug (name only
     button.disabled = false;
   }
 }
+// IV, several drugs in one bottle: ＋添加药剂 on a ticked IV drug marks its bottle as being filled; IV drugs ticked (or
+// typed, or added) while it is, go in: indented under it, sharing its fluid (form field b<id> = its id). Click again: done.
+function joinStart(button) {
+  const head = button.closest('tr'), tbody = head.parentNode, on = tbody.joining !== head;
+  joinEnd(tbody);
+  if (!on) return;
+  tbody.joining = head;
+  head.classList.add('joining');
+  button.textContent = '✓ 完成';
+  const search = document.querySelector(`[data-tbody="${tbody.id}"]`);
+  search.placeholder = `🔍 加入「${head.querySelector('.dname').dataset.name}」这一瓶：搜索并勾选药品`;
+  search.focus();
+}
+function joinEnd(tbody) {  // no bottle being filled any more
+  if (!tbody.joining) return;
+  tbody.joining.classList.remove('joining');
+  tbody.joining.querySelector('.addmed').textContent = '＋添加药剂';
+  tbody.joining = null;
+  document.querySelector(`[data-tbody="${tbody.id}"]`).placeholder = '🔍 静脉注射用药';
+}
+function joinMaybe(el) {  // a row just ticked: into the bottle being filled, if any
+  const row = el.closest('tr'), head = row.parentNode.joining;
+  if (head && head !== row && head.isConnected && head.querySelector('.tick').checked && row.querySelector('.tick').checked
+      && row.dataset.bottle !== head.dataset.id && row.querySelector('.addmed')) join(row, head);
+}
+function join(row, head) {
+  for (const m of row.parentNode.querySelectorAll(`tr[data-bottle="${row.dataset.id}"]`)) join(m, head);  // its own bottle comes along
+  leave(row);
+  row.dataset.bottle = head.dataset.id;
+  row.classList.add('member');
+  const b = Object.assign(document.createElement('input'), {type: 'hidden', name: 'b' + row.dataset.id, value: head.dataset.id});
+  row.querySelector('.samebottle').append(b);
+  seat(row);
+}
+function leave(row) {  // back to a bottle of its own
+  if (!row.dataset.bottle) return;
+  delete row.dataset.bottle;
+  row.classList.remove('member');
+  row.querySelector(`[name="b${row.dataset.id}"]`)?.remove();
+}
+function seat(row) {  // right under its bottle's first drug and the others already in it
+  const head = row.parentNode.querySelector(`tr[data-id="${row.dataset.bottle}"]`);
+  if (!head) return leave(row);
+  let last = head;
+  while (last.nextElementSibling && last.nextElementSibling !== row && last.nextElementSibling.dataset.bottle === head.dataset.id)
+    last = last.nextElementSibling;
+  last.after(row);
+}
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('tr[data-bottle]').forEach(seat));  // as saved
 // Double-click a drug's name in a picker: a popup to change its 单位 / 规格 / 常用剂量 (for every 病史 from now on, and for
 // this one). Saved at once; the row is redrawn from the server, keeping what was ticked and typed in it.
 function editDrug(name) {
@@ -80,12 +131,14 @@ function editDrug(name) {
       // the new row, with this row's tick, quantity and IV fluid carried over
       const was = [...row.querySelectorAll('input, select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
       row.insertAdjacentHTML('afterend', await r.text());
-      const fresh = row.nextElementSibling, tbody = row.parentNode;
+      const fresh = row.nextElementSibling, tbody = row.parentNode, bottle = row.dataset.bottle;
       for (const [n, v] of was) { const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v; }
       const box = fresh.querySelector('.tick');
       fresh.querySelector('.qty').required = box.checked;
       if (tbody.all) tbody.all[tbody.all.indexOf(row)] = fresh;
+      if (tbody.joining === row) joinEnd(tbody);
       row.remove();
+      if (bottle) join(fresh, tbody.querySelector(`tr[data-id="${bottle}"]`));  // still in the same bottle
       dialog.close();
     } catch (e) {
       alert('保存失败：' + e);
@@ -162,7 +215,13 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
 function tick(box) {
   const amount = box.closest('tr').querySelector('.qty');
   amount.required = box.checked;
-  if (!box.checked) amount.setCustomValidity('');  // an unticked row is not prescribed, whatever its amount
+  if (!box.checked) {
+    amount.setCustomValidity('');  // an unticked row is not prescribed, whatever its amount
+    const row = box.closest('tr');
+    if (row.parentNode.joining === row) joinEnd(row.parentNode);  // its bottle was being filled: not any more
+    leave(row);  // out of any shared bottle, and its own bottle's other drugs get theirs back
+    for (const m of row.parentNode.querySelectorAll(`tr[data-bottle="${row.dataset.id}"]`)) leave(m);
+  }
   if (box.checked && !amount.value) {
     const first = box.closest('tr').querySelector('.chip');  // 常用剂量: the first is the default
     if (first) { amount.value = first.dataset.qty; amount.setCustomValidity(''); } else amount.focus();
@@ -175,8 +234,10 @@ function preset(chip) {  // a 常用剂量 button: that quantity, row ticked (ty
 }
 function typed(amount) {  // typing a quantity ticks the row; clearing it unticks
   const box = amount.closest('tr').querySelector('.tick');
+  const was = box.checked;
   box.checked = amount.value !== '';
   amount.required = box.checked;
+  if (box.checked && !was) joinMaybe(box);
   amount.setCustomValidity(amount.dataset.positive && amount.value !== '' && +amount.value <= 0 ? '数量须大于 0' : '');
 }
 function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers

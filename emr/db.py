@@ -83,6 +83,8 @@ for table, column, decl in [
         # a prescription line's own copy of its unit and 规格, frozen with the price when the visit is paid (see RX_LINE), so
         # editing the drug later doesn't change a paid 病史 (filled in below for lines from before; NULL spec = none)
         ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
+        # IV: the drug whose bottle this one shares (put in with 添加药剂; same fluid and ml as it); NULL = a bottle of its own
+        ("rx", "bottle", "INTEGER"),
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计

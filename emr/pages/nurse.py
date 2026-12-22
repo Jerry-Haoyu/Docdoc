@@ -12,11 +12,16 @@ def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patie
         WHERE v.iv_sent IS NOT NULL AND v.iv_done IS NULL AND v.paid IS NULL AND NOT v.deleted AND NOT p.deleted ORDER BY v.iv_sent""").fetchall()
 
 
-def iv_lines(vid):  # the IV drugs of a visit, one per line; fluid only if the doctor chose one (默认 = the nurse decides)
-    lines = db.execute(f"""SELECT d.name, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml FROM rx JOIN drug d ON d.id = rx.drug_id
-        JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.id""", (vid,))
-    return "<br>".join(f"{esc(n)} {dose(qt, u, sp, su)}" + (f" + {FLUIDS[fl]}" if fl is not None else "") + (f" {ml}ml" if ml else "")
-                       for n, qt, _, u, sp, su, fl, ml in lines)
+def iv_lines(vid):
+    """The IV bottles of a visit, one per line: its drugs (several if 添加药剂 put them together) + the fluid, which is shown
+    only if the doctor chose one (默认 = the nurse decides). E.g. 头孢 2g + 地塞米松 5mg + 0.9%氯化钠 250ml"""
+    bottles = {}
+    for n, qt, _, u, sp, su, fl, ml, b in db.execute(f"""SELECT d.name, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml,
+            COALESCE(rx.bottle, rx.drug_id) FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id
+            WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)):  # each bottle's first drug first
+        drugs, fluid = bottles.setdefault(b, ([], (f" + {FLUIDS[fl]}" if fl is not None else "") + (f" {ml}ml" if ml else "")))
+        drugs.append(f"{esc(n)} {dose(qt, u, sp, su)}")
+    return "<br>".join(" + ".join(drugs) + fluid for drugs, fluid in bottles.values())
 
 
 def nurse_page(q):

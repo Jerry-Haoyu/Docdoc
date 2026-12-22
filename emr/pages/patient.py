@@ -140,15 +140,18 @@ def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two 
 
 def visit_card(vid, created, site, cause, note, sent, done, paid, method):
     s = state(sent, done, paid)
-    rxs = [(n, qt, u, sp, su, fl, ml, 0 if covered else qt * price, iv, covered) for n, qt, price, u, sp, su, fl, ml, iv, covered in db.execute(
-        f"""SELECT d.name, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered
-        FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=? ORDER BY rx.id""", (vid,))]
+    rxs = [(n, qt, u, sp, su, fl, ml, 0 if covered else qt * price, iv, covered, b) for n, qt, price, u, sp, su, fl, ml, iv, covered, b in db.execute(
+        f"""SELECT d.name, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered, rx.bottle
+        FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=?
+        ORDER BY COALESCE(rx.bottle, rx.drug_id), rx.bottle IS NOT NULL, rx.id""", (vid,))]  # a shared bottle's drugs together
     combos = db.execute("SELECT name, price FROM visit_combo WHERE visit_id=? ORDER BY name", (vid,)).fetchall()
     ops = db.execute("SELECT c.name, op.price FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id=? ORDER BY op.id", (vid,)).fetchall()
     nurse = "<small>默认</small>"  # IV fluid left to the nurse
-    rows = "".join(f'<tr><td>{esc(n)}<td>{dose(qt, u, sp, su)}<td>{FLUIDS[fl] if fl is not None else nurse if iv else ""}'
-                   f'<td>{f"{ml}ml" if ml else nurse if iv else ""}<td>{"<small>含于联合用药</small>" if covered else f"¥{cost:.2f}"}'
-                   for n, qt, u, sp, su, fl, ml, cost, iv, covered in rxs)
+    same = "<td colspan=2><small>↑ 同瓶</small>"  # in the bottle of the line above
+    rows = "".join(f'<tr><td>{"↳ " if b else ""}{esc(n)}<td>{dose(qt, u, sp, su)}'
+                   + (same if b else f'<td>{FLUIDS[fl] if fl is not None else nurse if iv else ""}<td>{f"{ml}ml" if ml else nurse if iv else ""}')
+                   + f'<td>{"<small>含于联合用药</small>" if covered else f"¥{cost:.2f}"}'
+                   for n, qt, u, sp, su, fl, ml, cost, iv, covered, b in rxs)
     rows += "".join(f"<tr><td>💊💊 {esc(n)}<td><td><td><td>¥{p:.2f}" for n, p in combos)  # 操作费 or 自定价
     rows += "".join(f"<tr><td>🩺 {esc(n)}<td><td><td><td>¥{p:.2f}" for n, p in ops)
     total = sum(r[7] for r in rxs) + sum(p for _, p in combos) + sum(p for _, p in ops)
@@ -171,7 +174,7 @@ def visit_dialog(pid, name, v=None):
     Ticked drugs and surgeries are the 处方 (see rx.py); the rest stay hidden until searched for."""
     vid, created, site, cause, note, _, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
     key = "edit" if v else "new"  # dialog id, and prefix of its table ids (both dialogs can be on the page)
-    chosen = {d: (q, fl, ml) for d, q, fl, ml in db.execute("SELECT drug_id, qty, fluid, fluid_ml FROM rx WHERE visit_id=?", (vid,))}
+    chosen = {d: (q, fl, ml, b) for d, q, fl, ml, b in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle FROM rx WHERE visit_id=?", (vid,))}
     combos = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
     ops = "".join(row(i, f"o{i}", p is not None, esc(n), amount(f"p{i}", p, "价格（元）", p is not None))
                   for i, n, p in db.execute("""SELECT c.id, c.name, op.price FROM choice c LEFT JOIN op ON op.choice_id = c.id AND op.visit_id = ?
@@ -242,7 +245,21 @@ def prescription(f, vid):
             if price is not None:
                 covered.update((d, cid) for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
     now = {d: tuple(rest) for d, *rest in db.execute("SELECT id, unit, spec, spec_unit FROM drug")}
-    lines = [(did, qty, price, *now[did], fluid, ml, covered.get(did, 0)) for did, price, qty, fluid, ml in ticked_drugs(f)]
+    iv = {d for d, in db.execute("SELECT id FROM drug WHERE route = 1")}
+    ticked = {did: (fluid, ml) for did, _, _, fluid, ml in ticked_drugs(f)}
+
+    def bottle(did):  # the IV drug whose bottle this one goes in (b<id>, from 添加药剂), followed to the first; itself if none
+        path = [did]
+        while f"b{did}" in f and int(f[f"b{did}"]) in ticked.keys() & iv:  # only into a ticked IV drug
+            did = int(f[f"b{did}"])
+            if did in path:  # round in a circle: the same first drug for all of them, the lowest id
+                return min(path[path.index(did):])
+            path.append(did)
+        return did
+    lines = []
+    for did, price, qty, fluid, ml in ticked_drugs(f):
+        b = bottle(did) if did in iv else did
+        lines.append((did, qty, price, *now[did], *ticked[b], covered.get(did, 0), b if b != did else None))  # shares b's fluid
     ops = []
     for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
         if f"o{sid}" in f:  # ticked; the doctor sets the price
@@ -284,8 +301,8 @@ def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) chan
             lines, combos, ops = prescription(f, vid)
             for table in ("rx", "visit_combo", "op"):
                 db.execute(f"DELETE FROM {table} WHERE visit_id=?", (vid,))
-            db.executemany("""INSERT INTO rx(visit_id, drug_id, qty, price, unit, spec, spec_unit, fluid, fluid_ml, covered)
-                VALUES(?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
+            db.executemany("""INSERT INTO rx(visit_id, drug_id, qty, price, unit, spec, spec_unit, fluid, fluid_ml, covered, bottle)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
             db.executemany("INSERT INTO visit_combo VALUES(?,?,?,?)", [(vid, *x) for x in combos])
             db.executemany("INSERT INTO op(visit_id, choice_id, price) VALUES(?,?,?)", [(vid, *x) for x in ops])
     return back(vid)
