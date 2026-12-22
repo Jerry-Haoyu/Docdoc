@@ -85,7 +85,8 @@ if __name__ == "__main__":
         print("No Bonjour (dns-sd), so no xiaoyiyuan.local", flush=True)
     print(f"Also works: Nurse: http://{ip}/nurse   Doctor's phone: http://{ip}/camera", flush=True)
     print("Database:", Path(DB_PATH).resolve(), flush=True)
-    backup.start(Path(os.environ.get("EMR_BACKUPS") or Path(DB_PATH).resolve().parent / "backups"))
+    backup.start(Path(os.environ.get("EMR_BACKUPS") or Path(DB_PATH).resolve().parent / "backups"),
+                 os.environ.get("EMR_CLOUD") and Path(os.environ["EMR_CLOUD"]))
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # `kill` stops cleanly, like Ctrl+C
     try:
         HTTPServer(("0.0.0.0", 80), Handler).serve_forever()  # ponytail: single-threaded, fine for one clinic
