@@ -73,8 +73,9 @@ def portal(q):
   <div class=scroll><table><tbody id=crows>{crows}</tbody></table></div></div>
 <div class=tiles><a class="block tile" href="/settings">⚙️ 设置</a><span class="block tile off" title="还没有内容">📖 文档</span></div>
 </div><div class=col>
-<div class=block><div class=head>{search_box("patients", "prows", "病人：姓名 / 拼音 / 首字母 / 电话")}<a href="/p"><button>+ 新病人</button></a></div>
-  <div class=scroll><table><thead><tr><th>姓名<th>年纪<th>性别<th>上次到访时间<th>状态</thead><tbody id=prows>{prows}</tbody></table></div></div>
+<div class=block>{search_box("patients", "prows", "病人：姓名 / 拼音 / 首字母 / 电话")}
+  <div class=scroll><table><thead><tr><th>姓名<th>年纪<th>性别<th>上次到访时间<th>状态</thead><tbody id=prows>{prows}</tbody>
+  <tfoot><tr><td colspan=5><a class=row href="/p">未找到？点击添加新病人</a></tfoot></table></div></div>
 <div class=block><h3>护士站 💉</h3><iframe src="/station"></iframe></div>
 </div></div>{new_drug_dialog()}{new_combo_dialog()}''')
 
