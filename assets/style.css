@@ -113,7 +113,9 @@ dialog::backdrop{background:#0006}
 .pricing .search{flex:1;width:auto}
 .combo td{background:#eff6ff}.combo .lines{margin:.3em 0 0 1.5em;font-size:13px;color:#4b5563}  /* drugs of a 联合用药, indented */
 .dx{display:grid;grid-template-columns:200px 1fr 1.5fr;gap:1em;align-items:end}
-.dx input{width:100%;margin-top:.6em}.dx textarea{align-self:stretch;resize:none}
+.dx input{width:100%;margin-top:.6em}
+.notes{align-self:start}.notes label{margin:0 0 .5em;font-size:13px;color:#4b5563}  /* 主诉 / 现病史 / 体格检查 / 诊断: one line each until written in */
+.grow{display:block;width:100%;resize:none;overflow:hidden;font-size:15px;line-height:22px;color:#222;margin-top:.15em}
 /* human model (assets/body.svg): the part matching 疾病定位 turns orange; overlapping shapes keep a little depth */
 .body{width:200px;cursor:pointer}
 .body [data-site]:hover{opacity:.8}

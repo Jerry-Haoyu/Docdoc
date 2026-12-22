@@ -65,9 +65,27 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     return page(head + history + new + current + dialogs)
 
 
+NOTE = ["主诉", "现病史", "体格检查", "诊断"]  # a 病史's text boxes, form fields note0.. ; kept as one text, visit.note: 主诉：…, blank line, 现病史：…
+
+
+def note_parts(note):  # visit.note -> {heading: its text}; a text from before the headings (or before the first one) is the 诊断
+    found, heading = {h: [] for h in NOTE}, "诊断"
+    for line in (note or "").replace("\r\n", "\n").split("\n"):
+        if head := re.match(f"({'|'.join(NOTE)})[：:]", line):
+            heading, line = head[1], line[head.end():]
+        found[heading].append(line)
+    return {h: "\n".join(lines).strip() for h, lines in found.items()}
+
+
+def note_text(f):  # the form's boxes -> visit.note, only the ones written in
+    parts = {h: f.get(f"note{k}", "").replace("\r\n", "\n").strip() for k, h in enumerate(NOTE)}
+    if "note" in f:  # a page opened before there were four boxes: its one text, not nothing
+        parts = note_parts(f["note"])
+    return "\n\n".join(f"{h}：{text}" for h, text in parts.items() if text)
+
+
 def preview(note):  # what a timeline box shows of a note: its 诊断 if written, else the note from the start
-    found = re.search(r"^诊断：(.*?)(?=^主诉：|^体格检查：|\Z)", note, re.M | re.S)
-    return " ".join((found and found[1].strip() or note).split())
+    return " ".join((note_parts(note)["诊断"] or note).split())
 
 
 def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; dot colour = that visit's state; ✕ deletes one
@@ -82,15 +100,6 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
                   f'<br><small>{esc("、".join(filter(None, (drugs, ops))))}</small></a>{delete}</div>'
                   f'<div class="dot {STATES[state(sent, done, paid)][1]}" style="{col}"></div>')
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
-
-
-# The text box starts with these headings to fill in; saved with nothing written under them, it counts as empty (see written)
-NOTE_TEMPLATE = "主诉：\n\n体格检查：\n\n诊断：\n"  # a 病史's main text
-
-
-def written(text, template):  # what was typed into a templated box, "" if only the template (whatever the spacing / line ends)
-    text = text.replace("\r\n", "\n").strip()  # browsers send a textarea's line ends as \r\n
-    return "" if "".join(text.split()) == "".join(template.split()) else text
 
 
 def past_history(pid, back):
@@ -199,6 +208,8 @@ def visit_dialog(pid, name, v=None):
     rx = "<p>已结账，处方不可修改</p>" if paid else \
         f'<div class=pick>{drug_pickers(key, chosen, combos=True, chosen_combos=combos)}{picker(key + "op", "surgeries", ops, "简单普通外科手术")}</div>'
     causes = "".join(f'<button type=button class=cbox data-cause="{c}"><span>{icon}</span>{c}</button>' for c, icon in CAUSE_ICONS.items())
+    notes = "".join(f"<label>{h}<textarea class=grow name=note{k} rows=1{' autofocus' if k == 0 else ''}>{esc(text)}</textarea></label>"
+                    for k, (h, text) in enumerate(note_parts(note).items()))
     # autosave (app.js): a prescription the nurse can already see is saved only when the dialog is closed, never half typed
     mode = "new" if not v else "close" if sent and not paid else "on"
     note_saved = "<small class=saved>护士已收到：关闭时才保存</small>" if mode == "close" else SAVED
@@ -209,7 +220,7 @@ def visit_dialog(pid, name, v=None):
 <div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>
-  <textarea name=note autofocus>{esc(note or NOTE_TEMPLATE)}</textarea></div>
+  <div class=notes>{notes}</div></div>
 <div class=vitals>{vitals_inputs(vid)}</div>
 {rx}<button class=big>{"完成" if v else "创建病史"}</button></form></dialog>'''
 
@@ -290,7 +301,7 @@ def vitals(f):  # the dialog's vital signs -> [value, or None = 未测量] in VI
 
 def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) changes to one; a paid one keeps its 处方
     pid, vid = int(f["id"]), int(f["v"]) if "v" in f else None
-    texts = [f.get("site", "").strip(), f.get("cause", "").strip(), written(f.get("note", ""), NOTE_TEMPLATE)] + vitals(f)
+    texts = [f.get("site", "").strip(), f.get("cause", "").strip(), note_text(f)] + vitals(f)
     cols = ["site", "cause", "note"] + [c for c, *_ in VITALS]
     with db:
         if vid is None:

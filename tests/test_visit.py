@@ -18,7 +18,7 @@ assert save_visit({"id": "1", "site": "呼吸系统", "cause": "感染性", "not
 assert lines() == [(1, 2, 10, 0, 250)]  # 布洛芬 has a quantity but no tick: not prescribed
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # price changes after prescribing
 save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "改", "t1": "on", "n1": "3", "f1": "1", "m1": "500", "t2": "on", "n2": "12", "p10": "80"})  # edit: o1 unticked = surgery removed
-assert db.execute("SELECT site, cause, note FROM visit").fetchone() == ("皮肤", "", "改")
+assert db.execute("SELECT site, cause, note FROM visit").fetchone() == ("皮肤", "", "诊断：改")
 assert lines() == [(1, 3, 99, 1, 500), (2, 12, 1, None, None)]  # not paid yet: today's price
 assert db.execute("SELECT COUNT(*) FROM op").fetchone() == (0,)
 save_visit({"id": "1", "v": "1", "t1": "on", "n1": "3", "t2": "on", "n2": "12"})  # IV fluid left on 默认
@@ -37,7 +37,7 @@ pay({"v": "1", "method": "1"})  # paying twice changes nothing
 assert "已结账（现金）¥72.00" in card1()
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # back to what the checks below expect
 save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "结账后"})  # paid: text changes, 处方 stays
-assert db.execute("SELECT note FROM visit").fetchone() == ("结账后",) and len(lines()) == 2
+assert db.execute("SELECT note FROM visit").fetchone() == ("诊断：结账后",) and len(lines()) == 2
 for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "n2": "-1"}, {"id": "1", "t2": "on"}, {"id": "1", "t1": "on", "n1": "1", "f1": "9", "m1": "250"}):
     try:
         save_visit(bad)  # another patient's visit / negative quantity / ticked without quantity / unknown IV fluid
@@ -178,16 +178,25 @@ assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
 # 新病人 from the home page's search: the typed name is filled in
 from emr.pages.patient import patient_form
 assert '<input name=name required value="张伟">' in patient_page({"name": "张伟"}) and '<input name=name required value="">' in patient_page({})
-# templated text boxes: 病史 (主诉 / 体格检查 / 诊断)
+# the 病史's four text boxes
 from emr.pages.patient import save_history
 html = patient_page({"id": "1"})
-assert "<textarea name=note autofocus>主诉：\n\n体格检查：\n\n诊断：\n</textarea>" in html  # a new 病史 starts with the headings
+boxes = lambda html: re.findall(r"<label>(\w+)<textarea class=grow name=(note\d) rows=1[^>]*>([^<]*)</textarea>", html)
+assert boxes(html) == [("主诉", "note0", ""), ("现病史", "note1", ""), ("体格检查", "note2", ""), ("诊断", "note3", "")]
 assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("其他病史：") < html.index("单击打开")  # own row, above the timeline
 v3 = int(save_visit({"id": "1", "note": "主诉：\r\n\r\n体格检查：\r\n\r\n诊断：\r\n"}).split("v=")[1])  # sent back untouched (browsers: \r\n)
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("",)  # counts as nothing written
 save_visit({"id": "1", "v": str(v3), "note": "主诉：咳嗽3天\r\n\r\n体格检查：咽红\r\n\r\n诊断：上感\r\n"})
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽3天\n\n体格检查：咽红\n\n诊断：上感",)
-assert "主诉：咳嗽3天" in patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("<dialog id=edit>")[1]  # editing shows what was written
+edit3 = lambda: [text for *_, text in boxes(patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("<dialog id=edit>")[1])]
+assert edit3() == ["咳嗽3天", "", "咽红", "上感"]  # one text from before: in its boxes
+save_visit({"id": "1", "v": str(v3), "note0": "咳嗽", "note1": "3天前受凉\r\n\r\n夜间加重 ", "note3": "  上感"})
+assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽\n\n现病史：3天前受凉\n\n夜间加重\n\n诊断：上感",)
+assert edit3() == ["咳嗽", "3天前受凉\n\n夜间加重", "", "上感"]
+from emr.pages.patient import note_parts
+assert list(note_parts("急性胃肠炎\n腹泻").values()) == ["", "", "", "急性胃肠炎\n腹泻"]  # no headings: nothing lost
+assert list(note_parts("发热\n主诉:咳嗽\n诊断：上感\n体格检查：咽红\n鉴别诊断：流感").values()) == ["咳嗽", "", "咽红\n鉴别诊断：流感", "发热\n上感"]
+assert not any(note_parts(None).values())
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v3,))  # out of the way of the checks below
 # 其他病史: one text per type; only the types written show as boxes, each opening its text
 assert "未填写" in html.split("其他病史：")[1].split("病史 <small>")[0] and "class=\"chip\"" not in html

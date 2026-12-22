@@ -130,14 +130,21 @@ const at = () => ev(`location.pathname + location.search`), isOpen = id => ev(`d
 await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click()`);
 await ev(`(()=>{const i=document.querySelector('[data-tbody=newiv]'); i.value='tou'; i.oninput()})()`); await sleep(2500); await esc();
 check('new, only searched: nothing made', [await visits(), await isOpen('new')], ['', false]);
-await ev(`document.querySelector('.newbtn').click()`); await write('#new [name=note]', '诊断：一'); await sleep(2800);
+await ev(`document.querySelector('.newbtn').click()`); await sleep(200);
+const high = k => ev(`document.querySelector('#new [name=note${k}]').offsetHeight`), type = x => cmd('Input.insertText', {text: x}), thin = await high(0);
+check('four thin boxes, the first ready to type in', [thin < 40, await high(1) === thin, await high(2) === thin, await high(3) === thin, await ev('document.activeElement.name')], [true, true, true, true, 'note0']);
+await type('咳嗽'); check('one line: still thin', await high(0), thin);
+await type('，伴发热、咽痛、流涕、乏力'.repeat(6)); check('grows when full', [await high(0) > thin * 2, await high(1), await ev(`(b => b.scrollHeight <= b.clientHeight)(document.activeElement)`)], [true, thin, true]);
+if (process.env.SHOT3) { const {writeFileSync} = await import('fs'); writeFileSync(process.env.SHOT3, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); }
+await ev(`document.activeElement.select()`); await cmd('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8}); await sleep(50); check('and shrinks again', await high(0), thin);
+await write('#new [name=note3]', '一'); await sleep(2800);
 check('new: made while writing', [await visits(), await said('#new')], ['一', '✓ 已自动保存']);
-await write('#new [name=note]', '诊断：二'); await esc();
+await write('#new [name=note3]', '二'); await esc();
 check('Esc saves the rest, still one', [await visits(), await at()], ['二', '/p?id=1&v=1']);
 await ev(`document.querySelector('.box > a').click()`); await sleep(900); check('a click opens it for editing', await isOpen('edit'), true);
-await write('#edit [name=note]', '诊断：三'); await ev(`document.querySelector('#edit .x').click()`); await sleep(900);
+await write('#edit [name=note3]', '三'); await ev(`document.querySelector('#edit .x').click()`); await sleep(900);
 check('✕ saves', [await visits(), await at()], ['三', '/p?id=1&v=1']);
-await open('/p?id=1&v=1&edit=1'); await write('#edit [name=note]', '诊断：四'); await open('/drugs'); check('another page opened: saved', await visits(), '四');
+await open('/p?id=1&v=1&edit=1'); await write('#edit [name=note3]', '四'); await open('/drugs'); check('another page opened: saved', await visits(), '四');
 await open('/p?id=1&v=1&edit=1'); await ev(`window.confirm = () => (window.asked = (window.asked || 0) + 1, false); ${row(3)}.hidden = false; ${row(3)}.querySelector('.tick').click()`);
 await esc(); check('ticked without an amount: asks, stays open', [await ev('window.asked'), await isOpen('edit'), await said('#edit')], [1, true, '还没保存：有内容没填好']);
 await ev(`window.confirm = () => true`); await esc(); check('given up: closed, not saved', [await visits(), await at()], ['四', '/p?id=1&v=1']);

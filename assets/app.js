@@ -226,6 +226,16 @@ function turn(button) {
   const page = data.querySelector('[name=page]');  // changing 周 stays on this page
   page.value = 3 - page.value;
 }
+// Thin text boxes (.grow) as high as their text: while typing, and when they come into view or change width
+function grow(box) {
+  box.style.height = 'auto';
+  box.style.height = box.scrollHeight + box.offsetHeight - box.clientHeight + 'px';
+}
+document.addEventListener('input', e => { if (e.target.matches('.grow')) grow(e.target); });
+document.addEventListener('DOMContentLoaded', () => {
+  const seen = new ResizeObserver(all => { for (const {target, contentRect} of all) if (contentRect.width !== target.wide) { target.wide = contentRect.width; grow(target); } });
+  for (const box of document.querySelectorAll('.grow')) seen.observe(box);
+});
 // Drug forms: the unit in the labels and the example is the one in the 单位 box
 function showUnit(input) {
   for (const u of input.form.querySelectorAll('.u')) u.textContent = input.value.trim() || '单位';
