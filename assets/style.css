@@ -50,6 +50,7 @@ iframe{flex:1;border:0;width:100%}
 .hist>div:first-child{flex:1;min-width:0}
 .diseases{width:15em;flex:none;border-left:1px solid #e5e7eb;padding-left:1em}
 .allergy li{color:#dc2626;font-weight:bold}  /* 药物过敏: hard to miss */
+.diseases li.none{color:#16a34a;font-weight:bold}  /* 无: asked, none */
 .newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;
         font-size:1.4em;padding:.6em 1em;margin:.8em 0}
 /* timeline: one grid; row 1 = boxes above, row 2 = arrow line + dots, row 3 = boxes below */
@@ -86,6 +87,7 @@ dialog::backdrop{background:#0006}
 .body .on path{fill:#f97316;fill-opacity:.8}
 .body [data-site="皮肤"].on path{fill:#fdba74;fill-opacity:.5}
 .dx-text{white-space:pre-wrap}
+.vitals{display:flex;flex-wrap:wrap;gap:.4em 1.5em;margin:.8em 0}.vitals label{margin:0}  /* 体温 / 脉搏 / 血氧 / 血压 */
 /* 疾病成因 pictures, right of the human model */
 .causes{display:grid;grid-template-columns:repeat(3,1fr);gap:.5em}
 .cbox{display:flex;flex-direction:column;align-items:center;gap:.2em;aspect-ratio:1;justify-content:center;margin:0;

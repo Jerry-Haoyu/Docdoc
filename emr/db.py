@@ -16,6 +16,9 @@ ROUTES = ["口服", "静脉注射", "外用"]  # drug.route = index here
 FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠"]  # rx.fluid = index here
 FLUID_ML = [100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
+# visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
+VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("pulse", "脉搏", "次/分", 1, 20, 250), ("spo2", "血氧饱和度", "%", 1, 50, 100),
+          ("bp_sys", "收缩压", "mmHg", 1, 50, 300), ("bp_dia", "舒张压", "mmHg", 1, 20, 200)]
 STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green")]
 
 DB_PATH = os.environ.get("EMR_DB") or str(Path.home() / "小诊所数据" / "clinic.db")
@@ -72,10 +75,13 @@ CREATE TABLE IF NOT EXISTS visit_combo(  -- a 联合用药 ticked in a visit, an
 for table, column, decl in [
         ("patient", "deleted", "INTEGER NOT NULL DEFAULT 0"),  # deleted patients are hidden but kept, records and all
         ("visit", "deleted", "INTEGER NOT NULL DEFAULT 0"),    # a deleted 病史 likewise: hidden everywhere, kept
+        ("patient", "no_disease", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 基础疾病 无 (asked: none); 0 and no entries = 未填写
+        ("patient", "no_allergy", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 药物过敏 无; likewise
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
-        ("rx", "covered", "INTEGER NOT NULL DEFAULT 0")]:      # 1 = paid for by a 自定价 联合用药 (visit_combo), not by itself
+        ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # 1 = paid for by a 自定价 联合用药 (visit_combo), not by itself
+        *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia"))]:  # vital signs, see VITALS; NULL = 未测量
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back

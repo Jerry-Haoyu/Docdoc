@@ -12,9 +12,11 @@ def row(i, tick, chosen, *cells):  # rows not ticked stay hidden until the searc
             f'{" checked" if chosen else ""}>' + "".join(f"<td>{c}" for c in cells))
 
 
-def amount(name, value, placeholder, chosen, low="0"):  # typing in it ticks the row; a ticked row needs it
-    return (f'<input class=qty name={name} type=number step=any min={low} placeholder="{esc(placeholder)}" '
-            f'value="{num(value) if value is not None else ""}" oninput="typed(this)"{" required" if chosen else ""}>')
+def amount(name, value, placeholder, chosen, positive=False):  # typing in it ticks the row; a ticked row needs it
+    # min=0, not 0.001: the browser counts the arrow buttons' steps from min (0.001 -> 1.001 -> ...); positive: 0 refused by typed()
+    return (f'<input class=qty name={name} type=number step=any min=0 placeholder="{esc(placeholder)}" '
+            f'value="{num(value) if value is not None else ""}" oninput="typed(this)"{" data-positive=1" if positive else ""}'
+            f'{" required" if chosen else ""}>')
 
 
 def picker(tbody, kind, rows, label):
@@ -34,7 +36,7 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos=()):
         fluid = f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> ' \
                 f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
             if route == 1 and fluids else ""
-        rows[route] += row(i, f"t{i}", i in chosen, esc(n), esc(m or ""), amount(f"q{i}", qty, u, i in chosen, "0.001"), fluid)
+        rows[route] += row(i, f"t{i}", i in chosen, esc(n), esc(m or ""), amount(f"q{i}", qty, u, i in chosen, positive=True), fluid)
     if combos:
         for cid, name, price, fee in db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall():
             lines = db.execute("""SELECT d.id, d.name, d.unit, d.route, d.price, c.qty FROM combo_drug c

@@ -33,6 +33,21 @@ for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "
     except (KeyError, ValueError):
         pass
 assert db.execute("SELECT COUNT(*) FROM visit").fetchone() == (1,)  # failed saves left nothing behind
+# vital signs: empty = 未测量; out of range or half a blood pressure refused
+from emr.pages.patient import patient_page, vitals_text
+vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
+assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (38.5, 96, None, 130, 85)
+assert vitals_text(vid) == "体温 <b>38.5°C</b> · 脉搏 <b>96次/分</b> · 血氧饱和度 <small>未测量</small> · 血压 <b>130/85mmHg</b>"
+save_visit({"id": "1", "v": str(vid), "spo2": "97"})  # edit: the others now 未测量
+assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (None, None, 97, None, None)
+assert 'name=spo2 type=number step=1 min=50 max=100 placeholder="未测量" value="97"' in patient_page({"id": "1", "v": str(vid), "edit": "1"})
+for bad in ({"id": "1", "temp": "385"}, {"id": "1", "spo2": "101"}, {"id": "1", "bp_sys": "120"}):
+    try:
+        save_visit(bad)  # typo / over 100% / 收缩压 without 舒张压
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (vid,))  # out of the way of the checks below
 # 联合用药 on the bill: 药价合计 + 操作费 adds the fee; a 自定价 replaces its drugs' prices
 from emr.pages.patient import delete_patient, patient_page, visit_card
 with db:
@@ -48,6 +63,43 @@ save_visit({"id": "1", "v": str(v2), "c2": "on", "t2": "on", "q2": "6"})  # edit
 assert "结账 ¥200.00" in card()
 db.execute("DELETE FROM combo WHERE id = 2")  # deleting the combo leaves the bill as it was
 assert "结账 ¥200.00" in card()
+# 修改信息: basic info changed in place; an age-only birthday shows as the age again
+from emr.pages.patient import delete_visit, edit_diseases
+add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址"})
+assert db.execute("SELECT name, sex, dob, phone, address FROM patient WHERE id = 1").fetchone() == ("王芳", "女", str(date.today().year - 30), "138", "新地址")
+assert 'value="30"' in patient_page({"id": "1", "info": "1"}) and 'value="新地址"' in patient_page({"id": "1", "info": "1"})
+# 药物过敏 sits beside 基础疾病, each with its own list
+with db:
+    db.execute("INSERT INTO choice(id, kind, name) VALUES(20, 'allergy', '青霉素'), (21, 'disease', '高血压')")
+edit_diseases({"id": "1", "c": "20"})
+edit_diseases({"id": "1", "c": "10"})  # a surgery is not a 基础疾病 or allergy: ignored
+html = patient_page({"id": "1"})
+assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("青霉素") and "<li>青霉素" in html and "<li>清创缝合" not in html
+assert '<option value="21">高血压' in html.split("药物过敏：")[0]  # 高血压 offered under 基础疾病 only
+# 未填写 (never asked) / 无 (asked: none); adding an entry ends 无
+html = patient_page({"id": "1"}).split("基础疾病：")[1]
+assert "未填写" in html.split("药物过敏：")[0] and "未填写" not in html.split("药物过敏：")[1]  # 基础疾病 empty; allergy has 青霉素
+edit_diseases({"id": "1", "kind": "disease", "none": "1"})
+assert "<li class=none>无" in patient_page({"id": "1"}).split("药物过敏：")[0]
+edit_diseases({"id": "1", "c": "21"})  # 高血压 added: no longer 无
+assert db.execute("SELECT no_disease FROM patient WHERE id = 1").fetchone() == (0,)
+for bad in ({"id": "1", "kind": "surgery", "none": "1"}, {"id": "1", "kind": "disease", "none": "2"}):
+    try:
+        edit_diseases(bad)
+        raise AssertionError(bad)
+    except (KeyError, ValueError):
+        pass
+# ✕ on a timeline box: that 病史 is hidden, the page opens on the latest one left
+assert delete_visit({"v": str(v2)}) == "/p?id=1"
+html = patient_page({"id": "1"})
+assert f"v={v2}" not in html and "v=1" in html
+assert db.execute("SELECT COUNT(*) FROM visit WHERE id = ?", (v2,)).fetchone() == (1,)  # kept in the database
+for bad in ({"id": "1", "v": str(v2)}, ):
+    try:
+        patient_page(bad)  # a deleted 病史 can't be opened by its address either
+        raise AssertionError(bad)
+    except KeyError:
+        pass
 # deleting a patient hides them, records kept
 delete_patient({"id": "1"})
 try:
@@ -55,7 +107,7 @@ try:
     raise AssertionError("deleted patient shown")
 except KeyError:
     pass
-assert db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone() == (2,)
+assert db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone() == (3,)  # deleted ones included
 # new patient: an age instead of a birthday is kept as the birth year
 add_patient({"name": "张三", "age": "40"})
 assert db.execute("SELECT dob FROM patient WHERE name = '张三'").fetchone() == (str(date.today().year - 40),)

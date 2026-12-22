@@ -74,12 +74,14 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
 function tick(box) {
   const amount = box.closest('tr').querySelector('.qty');
   amount.required = box.checked;
+  if (!box.checked) amount.setCustomValidity('');  // an unticked row is not prescribed, whatever its amount
   if (box.checked && !amount.value) amount.focus();
 }
 function typed(amount) {  // typing a quantity ticks the row; clearing it unticks
   const box = amount.closest('tr').querySelector('.tick');
   box.checked = amount.value !== '';
   amount.required = box.checked;
+  amount.setCustomValidity(amount.dataset.positive && amount.value !== '' && +amount.value <= 0 ? '数量须大于 0' : '');
 }
 function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers
   const form = box.form;

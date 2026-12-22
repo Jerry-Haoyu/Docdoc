@@ -4,7 +4,7 @@ from datetime import date
 
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, SITES, STATES, db, setting, state
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, SITES, STATES, VITALS, db, setting, state
 from ..ui import BODY, age, esc, map_box, num, options, page, tag
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
 
@@ -74,14 +74,44 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
 
 
-def choices(pid, kind, title):  # 基础疾病 / 药物过敏: this patient's list (✕ removes) + pick one from the settings list to add
+NONE = {"disease": "no_disease", "allergy": "no_allergy"}  # the patient column that says 无 for each list
+
+
+def choices(pid, kind, title):
+    """基础疾病 / 药物过敏: this patient's list (✕ removes) + pick one from the settings list to add.
+    An empty list is 未填写 (not asked yet) until 无 is pressed (asked: none); adding an entry ends 无."""
     mine = db.execute("""SELECT c.id, c.name FROM patient_disease pd JOIN choice c ON c.id = pd.choice_id
         WHERE pd.patient_id=? AND c.kind=? ORDER BY c.name""", (pid, kind)).fetchall()
-    items = "".join(f"<li>{esc(n)} <button class=link name=del value={i}>✕</button>" for i, n in mine)
+    none, = db.execute(f"SELECT {NONE[kind]} FROM patient WHERE id=?", (pid,)).fetchone()
+    items = "".join(f"<li>{esc(n)} <button class=link name=del value={i}>✕</button>" for i, n in mine) or \
+        ("<li class=none>无 <button class=link name=none value=0>✕</button>" if none else
+         "<small>未填写</small> <button class=gray name=none value=1>无</button>")
     pick = options(db.execute("""SELECT id, name FROM choice WHERE kind=? AND NOT deleted
         AND id NOT IN (SELECT choice_id FROM patient_disease WHERE patient_id=?) ORDER BY name""", (kind, pid)))
-    return f'''<form method=post action=/disease><input type=hidden name=id value={pid}><b>{title}：</b><ol>{items}</ol>
+    return f'''<form method=post action=/disease><input type=hidden name=id value={pid}><input type=hidden name=kind value={kind}><b>{title}：</b><ol>{items}</ol>
         <select name=c>{pick}</select><br><button class=gray>⊕ 新增{title}</button></form>'''
+
+
+def vitals_of(vid):  # {column: value, None = 未测量} for a visit; all None for a new one
+    row = db.execute(f"SELECT {', '.join(c for c, *_ in VITALS)} FROM visit WHERE id=?", (vid,)).fetchone()
+    return dict(zip((c for c, *_ in VITALS), row or [None] * len(VITALS)))
+
+
+def vitals_text(vid):  # 体温 36.8°C · 脉搏 未测量 · 血氧饱和度 98% · 血压 120/80mmHg
+    v = vitals_of(vid)
+    shown = lambda text, x: f"<b>{text}</b>" if x is not None else "<small>未测量</small>"
+    parts = [f"{label} {shown(num(v[c]) + unit if v[c] is not None else '', v[c])}" for c, label, unit, *_ in VITALS[:3]]
+    bp = f'{num(v["bp_sys"])}/{num(v["bp_dia"])}mmHg' if v["bp_sys"] is not None else ""
+    return " · ".join(parts + [f"血压 {shown(bp, v['bp_sys'])}"])
+
+
+def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two numbers: typing in one makes the other required too
+    v = vitals_of(vid)
+    both = 'oninput="this.form.bp_sys.required = this.form.bp_dia.required = !!(this.form.bp_sys.value || this.form.bp_dia.value)"'
+    box = {c: (f'<input class=qty name={c} type=number step={step} min={lo} max={hi} placeholder="{"未测量" if c[:2] != "bp" else label}" '
+               f'value="{num(v[c]) if v[c] is not None else ""}"{" " + both if c[:2] == "bp" else ""}>') for c, label, _, step, lo, hi in VITALS}
+    return "".join(f"<label>{label} {box[c]} {unit}</label>" for c, label, unit, *_ in VITALS[:3]) + \
+        f'<label>血压 {box["bp_sys"]} / {box["bp_dia"]} mmHg</label>'
 
 
 def visit_card(vid, created, site, cause, note, sent, done, paid, method):
@@ -105,6 +135,7 @@ def visit_card(vid, created, site, cause, note, sent, done, paid, method):
         <button class="big blue" name=method value=1>电子结账 ¥{total:.2f}</button></form>''' if s < 3 \
         else f"<p>已结账（{PAY_METHODS[method]}）¥{total:.2f}</p>"
     return f'''<div class=card><div class=head><h3>病史 {created[:16]}</h3>{tag(s)}</div>
+        <p>{vitals_text(vid)}</p>
         <p>疾病定位：<b>{esc(site or "")}</b> · 疾病成因：<b>{esc(cause or "")}</b></p><p class=dx-text>{esc(note or "")}</p>
         <table><tr><th>项目<th>剂量<th>溶媒<th>溶媒量<th>金额{rows}</table><br>{send}{pay}
         <h3>图片</h3><iframe class=photos src="/photos?v={vid}"></iframe></div>'''
@@ -131,6 +162,7 @@ def visit_dialog(pid, name, v=None):
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>
   <textarea name=note placeholder="诊断" autofocus>{esc(note or "")}</textarea></div>
+<div class=vitals>{vitals_inputs(vid)}</div>
 {rx}<button class=big>{"保存修改" if v else "创建病史"}</button></form></dialog>'''
 
 
@@ -187,19 +219,32 @@ def prescription(f, vid):
     return lines, combos, ops
 
 
+def vitals(f):  # the dialog's vital signs -> [value, or None = 未测量] in VITALS order
+    out = []
+    for c, label, _, _, lo, hi in VITALS:
+        x = float(f[c]) if c in f else None  # an empty box isn't in the form at all
+        if x is not None and not lo <= x <= hi:
+            raise ValueError(f"{label} {x} 不在 {lo}–{hi} 之间")
+        out.append(x)
+    if (out[3] is None) != (out[4] is None):
+        raise ValueError("血压要填收缩压和舒张压两个数")
+    return out
+
+
 def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) changes to one; a paid one keeps its 处方
     pid, vid = int(f["id"]), int(f["v"]) if "v" in f else None
-    texts = [f.get(k, "").strip() for k in ("site", "cause", "note")]
+    texts = [f.get(k, "").strip() for k in ("site", "cause", "note")] + vitals(f)
+    cols = ["site", "cause", "note"] + [c for c, *_ in VITALS]
     with db:
         if vid is None:
-            vid = db.execute("INSERT INTO visit(patient_id, site, cause, note) VALUES(?,?,?,?)", (pid, *texts)).lastrowid
+            vid = db.execute(f"INSERT INTO visit(patient_id, {', '.join(cols)}) VALUES(?{', ?' * len(cols)})", (pid, *texts)).lastrowid
             paid = None
         else:
             row = db.execute("SELECT paid FROM visit WHERE id=? AND patient_id=? AND NOT deleted", (vid, pid)).fetchone()
             if not row:
                 raise KeyError(vid)
             paid = row[0]
-            db.execute("UPDATE visit SET site=?, cause=?, note=? WHERE id=?", (*texts, vid))
+            db.execute(f"UPDATE visit SET {', '.join(c + '=?' for c in cols)} WHERE id=?", (*texts, vid))
         if not paid:
             lines, combos, ops = prescription(f, vid)
             for table in ("rx", "visit_combo", "op"):
@@ -224,13 +269,20 @@ def delete_visit(f):  # POST /visit/delete (✕ on the timeline): hidden everywh
     return back(vid).split("&")[0]  # the patient page, showing their latest remaining 病史
 
 
-def edit_diseases(f):  # POST /disease (基础疾病 / 药物过敏): ✕ removes one, ⊕ adds the selected one
+def edit_diseases(f):  # POST /disease (基础疾病 / 药物过敏): ✕ removes one, 无 sets / clears none, ⊕ adds the selected one
     pid = int(f["id"])
     with db:
         if "del" in f:
             db.execute("DELETE FROM patient_disease WHERE patient_id=? AND choice_id=?", (pid, int(f["del"])))
+        elif "none" in f:
+            if f["none"] not in ("0", "1"):
+                raise ValueError(f["none"])
+            db.execute(f"UPDATE patient SET {NONE[f['kind']]}=? WHERE id=?", (int(f["none"]), pid))  # column from NONE, not the form
         else:
-            db.execute("INSERT OR IGNORE INTO patient_disease SELECT ?, id FROM choice WHERE id=? AND kind IN ('disease', 'allergy')", (pid, int(f["c"])))
+            row = db.execute("SELECT kind FROM choice WHERE id=? AND kind IN ('disease', 'allergy')", (int(f["c"]),)).fetchone()
+            if row:  # anything else (e.g. a surgery's id) is ignored
+                db.execute("INSERT OR IGNORE INTO patient_disease VALUES(?,?)", (pid, int(f["c"])))
+                db.execute(f"UPDATE patient SET {NONE[row[0]]}=0 WHERE id=?", (pid,))
     return f"/p?id={pid}"
 
 
