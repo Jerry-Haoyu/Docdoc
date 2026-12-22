@@ -71,35 +71,59 @@ def server(port=80):
     return ThreadingHTTPServer(("0.0.0.0", port), Handler)
 
 
-if __name__ == "__main__":
-    # This computer's address on the clinic network. ponytail: read once at start; restart after switching networks.
+def lan_ip():
+    """This computer's address on the clinic network, "" if it has none."""
     if sys.platform == "darwin":  # en0 is Wi-Fi on a MacBook but Ethernet on a desktop Mac (whose Wi-Fi is en1)
         ips = (subprocess.run(["ipconfig", "getifaddr", i], capture_output=True, text=True).stdout.strip() for i in ("en0", "en1"))
-        ip = next(filter(None, ips), "")
-    else:  # Windows / Linux: the address on the way to the internet (a UDP "connect" sends nothing)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            try:
-                s.connect(("8.8.8.8", 80))
-                ip = s.getsockname()[0]
-            except OSError:
-                ip = ""
-    if not ip:
-        print("No network address: phones cannot reach this computer until it is on the clinic network", flush=True)
-    # Announce "xiaoyiyuan.local" -> ip on the local network (Bonjour), without renaming the computer.
-    # dns-sd comes with macOS; on Windows only with Apple's Bonjour installed, else phones use the address below.
+        return next(filter(None, ips), "")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:  # Windows / Linux: the address on the way to the internet
+        try:
+            s.connect(("8.8.8.8", 80))  # a UDP "connect" sends nothing
+            return s.getsockname()[0]
+        except OSError:
+            return ""
+
+
+def announce(stop, every=5):
+    """Keep "xiaoyiyuan.local" -> this computer's address announced on the local network (Bonjour), without renaming the
+    computer, until `stop` is set. Announces again when the address changes (another Wi-Fi) or dns-sd dies.
+    dns-sd comes with macOS; on Windows only with Apple's Bonjour installed, else phones use the address printed here."""
+    announcer, ip = None, None
     try:
-        announcer = subprocess.Popen(["dns-sd", "-P", "EMR", "_http._tcp", "local", "80", "xiaoyiyuan.local", ip], stdout=subprocess.DEVNULL)
-        print("Doctor: http://localhost/   Nurse: http://xiaoyiyuan.local/nurse   Doctor's phone: http://xiaoyiyuan.local/camera")
+        while not stop.is_set():
+            now = lan_ip()
+            if now != ip:
+                print(f"Phones can also use: http://{now}/nurse   http://{now}/camera" if now else
+                      "No network address: phones cannot reach this computer until it is on the clinic network", flush=True)
+            if now != ip or (announcer and announcer.poll() is not None):
+                if announcer:
+                    if announcer.poll() is not None:
+                        print(f"dns-sd stopped (exit code {announcer.returncode})", flush=True)
+                    announcer.terminate()
+                    announcer.wait()
+                announcer, ip = None, now
+                if ip:
+                    announcer = subprocess.Popen(["dns-sd", "-P", "EMR", "_http._tcp", "local", "80", "xiaoyiyuan.local", ip], stdout=subprocess.DEVNULL)
+                    print(f"Announcing xiaoyiyuan.local -> {ip}", flush=True)
+            stop.wait(every)
     except FileNotFoundError:
-        announcer = None
         print("No Bonjour (dns-sd), so no xiaoyiyuan.local", flush=True)
-    print(f"Also works: Nurse: http://{ip}/nurse   Doctor's phone: http://{ip}/camera", flush=True)
+    finally:
+        if announcer:
+            announcer.terminate()
+
+
+if __name__ == "__main__":
+    print("Doctor: http://localhost/   Nurse: http://xiaoyiyuan.local/nurse   Doctor's phone: http://xiaoyiyuan.local/camera")
     print("Database:", Path(DB_PATH).resolve(), flush=True)
     backup.start(Path(os.environ.get("EMR_BACKUPS") or Path(DB_PATH).resolve().parent / "backups"),
                  os.environ.get("EMR_CLOUD") and Path(os.environ["EMR_CLOUD"]))
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # `kill` stops cleanly, like Ctrl+C
+    srv, stop = server(), threading.Event()
+    announcing = threading.Thread(target=announce, args=(stop,))
     try:
-        server().serve_forever()
-    finally:
-        if announcer:
-            announcer.terminate()
+        announcing.start()
+        srv.serve_forever()
+    finally:  # let the loop stop its dns-sd before we exit
+        stop.set()
+        announcing.join()
