@@ -1,7 +1,7 @@
 """Prescription pickers, shared by the 病史 dialog and the 联合用药 form: search boxes whose rows have a tick box
 and an amount, and the code that reads the ticked rows back from the form.
 Form fields per drug: t<id> ticked, q<id> quantity, f<id> / m<id> IV fluid and ml (left out = 默认: the nurse decides). tick() / typed() / combo() are in app.js."""
-import json
+import json, re
 
 from ..db import FLUID_ML, FLUIDS, ROUTES, combo_total, db
 from ..ui import esc, num, options, search_box
@@ -25,21 +25,35 @@ def picker(tbody, kind, rows, label, add=""):  # add: what to offer when nothing
 
 def adder(prefix, route, fluids):
     """Under a drug picker, shown by missing() in app.js when no drug matches what was typed: 这个药品不存在，点击添加.
-    The click asks only for its 种类 (this picker's first); newDrug() then makes it, name only, and ticks it in its picker."""
+    The click asks for its 种类 (this picker's first), and optionally unit and 常用剂量; newDrug() then makes it and ticks it in its
+    picker. The boxes have no name, so the 病史 form they sit in never sends them."""
     kinds = "".join(f'<button type=button class="big{" green" if k == route else ""}" value={k} onclick="newDrug(this)">{r}</button>'
                     for k, r in sorted(enumerate(ROUTES), key=lambda x: x[0] != route))
     return (f'<div class=adddrug hidden data-prefix={prefix} data-fluids={int(fluids)}>'
             f'<button type=button class=addnew onclick="this.nextElementSibling.showModal()">这个药品不存在，点击添加「<b></b>」</button>'
-            f'<dialog><h3>新增药品「<b></b>」</h3><p>这是什么种类的药？<small>厂商、单价等可以以后在药品页补充</small></p>'
-            f'<div class=pay>{kinds}</div><button type=button class=gray onclick="this.closest(\'dialog\').close()">取消</button></dialog></div>')
+            f'<dialog><h3>新增药品「<b></b>」</h3><div class="grid2 optional"><input class=dunit placeholder="单位：g / mg / 粒 / 片 / 支">'
+            f'<input class=dpresets pattern="[0-9.\\s,，、\\/]*" title="大于 0 的数，用空格分开" placeholder="常用剂量，如：1 2 5（第一个为默认）"></div>'
+            f'<p>这是什么种类的药？点击即添加 <small>厂商、单价等可以以后在药品页补充</small></p><div class=pay>{kinds}</div><button type=button class=gray onclick="this.closest(\'dialog\').close()">取消</button></dialog></div>')
 
 
-def drug_row(i, name, maker, unit, route, chosen, fluids):  # one drug in a picker; chosen: (qty, fluid, ml) if ticked, else None
+def presets(text):  # 常用剂量 "1 2 5" (spaces, commas or 、 between) -> [1, 2, 5]; the first is the default
+    qs = [float(x) for x in re.split(r"[\s,，、/]+", (text or "").strip()) if x]  # ValueError if not a number
+    if len(qs) > 8 or not all(0 < q < 10000 for q in qs):  # also refuses nan / inf
+        raise ValueError("常用剂量：最多 8 个大于 0 的数，用空格分开")
+    return qs
+
+
+def drug_row(i, name, maker, unit, route, chosen, fluids, common=None):
+    """One drug in a picker; chosen: (qty, fluid, ml) if ticked, else None. common: its 常用剂量 ("1 2 5"), shown as buttons
+    next to the quantity box (preset() in app.js); ticking the row fills in the first (tick())."""
     qty, fl, ml = chosen or (None, None, None)
+    chips = "".join(f'<button type=button class=chip data-qty="{num(q)}" onclick="preset(this)">{num(q)}{esc(unit)}</button>'
+                    for q in presets(common))
     fluid = f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> ' \
             f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
         if route == 1 and fluids else ""
-    return row(i, f"t{i}", chosen is not None, esc(name), esc(maker or ""), amount(f"q{i}", qty, unit, chosen is not None, positive=True), fluid)
+    return row(i, f"t{i}", chosen is not None, esc(name), esc(maker or ""),
+               amount(f"q{i}", qty, unit, chosen is not None, positive=True) + chips, fluid)
 
 
 def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  # never changed in here, so the shared {} is safe
@@ -49,10 +63,10 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  
     prescribed at, even if the combo was emptied or deleted since (so saving again keeps them; untick to remove).
     fluids=False: no IV fluid choice (联合用药 leave it to prescribing time)."""
     rows = ["", "", ""]  # by drug route: 口服, 静脉注射, 外用
-    for i, n, m, u, route, deleted in db.execute("SELECT id, name, maker, unit, route, deleted FROM drug ORDER BY name"):
+    for i, n, m, u, route, deleted, common in db.execute("SELECT id, name, maker, unit, route, deleted, presets FROM drug ORDER BY name"):
         if deleted and i not in chosen:
             continue
-        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids)
+        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, common)
     if combos:
         current = db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall()
         for cid, (name, price) in chosen_combos.items():  # deleted since it was prescribed: no drugs to fill in, but still on the bill

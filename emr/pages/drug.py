@@ -1,7 +1,7 @@
 """Drugs: the 新增药品 dialog (opened from the portal), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, db
 from ..ui import esc, num, options, page
-from .rx import drug_row
+from .rx import drug_row, presets
 
 
 def new_drug_dialog():  # 种类 and 名字 are required; the gray boxes are optional
@@ -11,15 +11,17 @@ def new_drug_dialog():  # 种类 and 名字 are required; the gray boxes are opt
 <div class=grid2><input name=route list=routes required pattern="{"|".join(ROUTES)}" title="{kinds}" placeholder="🔍 种类：{kinds}" autocomplete=off>
   <input name=name required placeholder="名字"></div>
 <div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价（元/单位）">
-  <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit placeholder="单位：g / mg / 粒 / 片 / 支"></div>
+  <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit placeholder="单位：g / mg / 粒 / 片 / 支">
+  <input name=presets placeholder="常用剂量，如：1 2 5（第一个为默认）"></div>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''
 
 
 def drugs_page(q):  # GET /drugs: every drug, one card per 种类
     rows = [""] * len(ROUTES)
-    for i, n, m, u, route, price in db.execute("SELECT id, name, maker, unit, route, price FROM drug WHERE NOT deleted ORDER BY name"):
-        rows[route] += f'<tr><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>¥{price:.2f}{"/" + esc(u) if u else ""}'
+    for i, n, m, u, route, price, common in db.execute("SELECT id, name, maker, unit, route, price, presets FROM drug WHERE NOT deleted ORDER BY name"):
+        rows[route] += (f'<tr><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>¥{price:.2f}{"/" + esc(u) if u else ""}'
+                        f'<td><small>{"常用 " + " / ".join(num(q) + esc(u) for q in presets(common)) if common else ""}</small>')
     cards = "".join(f'<div class=card><h3>{r} <small>{rows[k].count("<tr>")} 种</small></h3>'
                     f'<table>{rows[k] or "<tr><td><small>暂无</small>"}</table></div>' for k, r in enumerate(ROUTES))
     return page(f'''<a href="/">← 首页</a><div class=head><h2>💊 药品</h2>
@@ -27,16 +29,17 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
 
 
 def drug_page(q):  # edit one drug
-    d = db.execute("SELECT id, name, maker, unit, route, price, cost, note FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
+    d = db.execute("SELECT id, name, maker, unit, route, price, cost, note, presets FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
     if not d:
         raise KeyError(q["id"])
-    did, name, maker, unit, route, price, cost, note = d
+    did, name, maker, unit, route, price, cost, note, common = d
     return page(f'''<a href="/">← 首页</a><form class=card method=post action=/drug><h2>编辑药品</h2>
         <input type=hidden name=id value={did}>
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
         <label>厂商 <input name=maker value="{esc(maker or "")}"></label>
         <label>单位 <input name=unit value="{esc(unit)}" placeholder="g / mg / 粒 / 片 / 支"></label>
+        <label>常用剂量 <input name=presets value="{esc(common or "")}" placeholder="如：1 2 5"> <small>开处方时可一键选择；第一个为默认（勾选药品时自动填入）</small></label>
         <label>单价（元/单位） <input name=price type=number step=any min=0 value="{num(price)}"></label>
         <label>成本（元/单位） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
         <label>说明<br><textarea name=note rows=4 cols=50>{esc(note or "")}</textarea></label>
@@ -45,10 +48,11 @@ def drug_page(q):  # edit one drug
 
 
 def drug_row_page(q):  # GET /drug/row?id=&fluids=: a drug just added from a picker, as a ticked row for it (newDrug in app.js)
-    d = db.execute("SELECT id, name, maker, unit, route FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
+    d = db.execute("SELECT id, name, maker, unit, route, presets FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
     if not d:
         raise KeyError(q["id"])
-    return drug_row(*d, (None, None, None), q.get("fluids") == "1")
+    *d, common = d
+    return drug_row(*d, ((presets(common) or [None])[0], None, None), q.get("fluids") == "1", common)  # ticked, at the default
 
 
 def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), or a picker (with fluids: answers with the row)
@@ -56,12 +60,13 @@ def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with
     price, cost = float(f.get("price", 0)), float(f["cost"]) if "cost" in f else None
     if not (price >= 0 and (cost is None or cost >= 0)):
         raise ValueError("bad price or cost")
-    vals = (f["name"], f.get("maker"), f.get("unit", ""), route, price, cost, f.get("note"))
+    common = " ".join(num(q) for q in presets(f.get("presets"))) or None  # stored tidy: "1 2 5"
+    vals = (f["name"], f.get("maker"), f.get("unit", ""), route, price, cost, f.get("note"), common)
     with db:
         if "id" in f:
-            db.execute("UPDATE drug SET name=?, maker=?, unit=?, route=?, price=?, cost=?, note=? WHERE id=?", (*vals, int(f["id"])))
+            db.execute("UPDATE drug SET name=?, maker=?, unit=?, route=?, price=?, cost=?, note=?, presets=? WHERE id=?", (*vals, int(f["id"])))
         else:
-            did = db.execute("INSERT INTO drug(name, maker, unit, route, price, cost, note) VALUES(?,?,?,?,?,?,?)", vals).lastrowid
+            did = db.execute("INSERT INTO drug(name, maker, unit, route, price, cost, note, presets) VALUES(?,?,?,?,?,?,?,?)", vals).lastrowid
             if "fluids" in f:
                 return f"/drug/row?id={did}&fluids={int(f['fluids'] == '1')}"
     return "/"

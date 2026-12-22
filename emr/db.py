@@ -78,6 +78,7 @@ for table, column, decl in [
         ("patient", "no_disease", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 基础疾病 无 (asked: none); 0 and no entries = 未填写
         ("patient", "no_allergy", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 药物过敏 无; likewise
         ("patient", "history", "TEXT"),                        # 家族史 / 手术或者外伤史 (free text); NULL = nothing written
+        ("drug", "presets", "TEXT"),                           # 常用剂量 in its unit, e.g. "1 2 5"; the first is the default
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计

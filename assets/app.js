@@ -21,17 +21,20 @@ function missing(add, q, ids) {
 }
 async function newDrug(button) {  // its 种类 picked: make the drug (name only), then add it to its picker, ticked
   const add = button.closest('.adddrug'), input = add.parentNode.querySelector('.search');
+  const unit = add.querySelector('.dunit'), common = add.querySelector('.dpresets');
+  if (!common.reportValidity()) return;
   button.disabled = true;  // one click, one drug
   try {
     const r = await fetch('/drug', {method: 'POST', body: new URLSearchParams(
-      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids})});
-    if (!r.ok) throw r.status;
+      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), presets: common.value})});
+    if (!r.ok) throw r.status === 400 ? '常用剂量要是大于 0 的数，用空格分开（最多 8 个）' : r.status;
     const tbody = document.getElementById(add.dataset.prefix + ['oral', 'iv', 'ext'][button.value]);
     tbody.insertAdjacentHTML('afterbegin', await r.text());  // the answer is the new row (drug.drug_row_page)
     const row = tbody.firstElementChild;
     if (tbody.all) tbody.all.unshift(row);
     button.closest('dialog').close();
     add.hidden = true;
+    unit.value = common.value = '';
     row.querySelector('.qty').focus();
   } catch (e) {
     alert('添加失败：' + e);
@@ -107,7 +110,15 @@ function tick(box) {
   const amount = box.closest('tr').querySelector('.qty');
   amount.required = box.checked;
   if (!box.checked) amount.setCustomValidity('');  // an unticked row is not prescribed, whatever its amount
-  if (box.checked && !amount.value) amount.focus();
+  if (box.checked && !amount.value) {
+    const first = box.closest('tr').querySelector('.chip');  // 常用剂量: the first is the default
+    if (first) { amount.value = first.dataset.qty; amount.setCustomValidity(''); } else amount.focus();
+  }
+}
+function preset(chip) {  // a 常用剂量 button: that quantity, row ticked (typing any other number still works)
+  const amount = chip.closest('tr').querySelector('.qty');
+  amount.value = chip.dataset.qty;
+  typed(amount);
 }
 function typed(amount) {  // typing a quantity ticks the row; clearing it unticks
   const box = amount.closest('tr').querySelector('.tick');

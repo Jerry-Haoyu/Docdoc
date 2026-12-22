@@ -13,6 +13,8 @@ tfoot td{position:sticky;bottom:0;background:#fff;border-bottom:0;padding:.6em 0
         font-size:1.1em;font-weight:bold;text-align:center;box-shadow:0 2px 6px #2563eb55}
 .addnew:hover{background:#1d4ed8}
 .adddrug dialog{width:min(30em,90vw)}  /* 这个药品不存在: pick its 种类 */
+.chip{background:#eef2ff;color:#1e40af;border:1px solid #c7d2fe;padding:.1em .5em;margin:0 0 0 .3em;font-size:13px}  /* 常用剂量 */
+.chip:hover{background:#c7d2fe}
 button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:.15em 0}
 .big{width:100%;padding:1em;font-size:1.15em}
 input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}

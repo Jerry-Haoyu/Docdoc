@@ -4,7 +4,7 @@ import os
 os.environ["EMR_DB"] = ":memory:"
 from emr.db import db
 from emr.pages.combo import delete_combo, save_combo
-from emr.pages.drug import save_drug
+from emr.pages.drug import drug_page, save_drug
 
 row = lambda: db.execute("SELECT name, maker, unit, route, price, cost FROM drug").fetchone()
 save_drug({"route": "外用", "name": "碘伏"})  # the dialog with only the two required boxes
@@ -60,5 +60,22 @@ html = drug_row_page({"id": str(did), "fluids": "1"})
 assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
 assert f"name=f{did}" not in drug_row_page({"id": str(did), "fluids": "0"})  # in the 联合用药 form: no IV fluid
 assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
+# 常用剂量: stored tidy, shown as buttons next to the quantity; a drug added from a picker comes ticked at the first (the default)
+from emr.pages.drug import drugs_page
+where = save_drug({"name": "地塞米松", "route": "静脉注射", "unit": "mg", "presets": "5， 10、 2.5", "fluids": "1"})
+did = int(where.split("id=")[1].split("&")[0])
+assert db.execute("SELECT unit, presets FROM drug WHERE id=?", (did,)).fetchone() == ("mg", "5 10 2.5")
+html = drug_row_page({"id": str(did), "fluids": "1"})
+assert f'name=q{did} type=number step=any min=0 placeholder="mg" value="5"' in html  # ticked at the default
+assert html.count("class=chip") == 3 and 'data-qty="2.5" onclick="preset(this)">2.5mg</button>' in html
+assert "常用 5mg / 10mg / 2.5mg" in drugs_page({}) and 'name=presets value="5 10 2.5"' in drug_page({"id": str(did)})
+save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: no 常用剂量, nothing ticked-in
+assert db.execute("SELECT presets FROM drug WHERE id=?", (did,)).fetchone() == (None,) and "class=chip" not in drug_row_page({"id": str(did)})
+for bad in ("0", "-1 2", "abc", "1 2 3 4 5 6 7 8 9", "nan"):
+    try:
+        save_drug({"name": "y", "route": "口服", "presets": bad})
+        raise AssertionError(bad)
+    except ValueError:
+        pass
 assert combo() == [] and db.execute("SELECT COUNT(*) FROM combo").fetchone() == (0,)
 print("ok")

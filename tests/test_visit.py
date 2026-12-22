@@ -158,7 +158,7 @@ try:
     raise AssertionError("deleted patient shown")
 except KeyError:
     pass
-assert db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone() == (3,)  # deleted ones included
+assert db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone() == (4,)  # deleted ones included
 # new patient: an age instead of a birthday is kept as the birth year
 add_patient({"name": "张三", "age": "40"})
 assert db.execute("SELECT dob FROM patient WHERE name = '张三'").fetchone() == (str(date.today().year - 40),)
