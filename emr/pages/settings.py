@@ -1,7 +1,7 @@
 """Settings page: the clinic's address (new patients' addresses are looked up near it), and the fixed lists the doctor
 picks from (基础疾病, 药物过敏, 简单普通外科手术, 联合用药分类)."""
 from ..db import db, setting
-from ..ui import esc, map_box, page
+from ..ui import SAVED, esc, map_box, page
 
 KINDS = {"disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类"}
 
@@ -14,12 +14,12 @@ def settings_page(q):
         # the add button comes first so Enter in the text box adds, rather than pressing the first ✕
         cards += f'''<form class=card method=post action=/settings><h3>{title}</h3><input type=hidden name=kind value={kind}>
             <input name=name required placeholder="新增{title}"> <button>⊕ 添加</button><ul>{items}</ul></form>'''
-    clinic = f'''<form class=card method=post action=/settings/clinic><h3>医院地址</h3>
+    clinic = f'''<form class=card method=post action=/settings/clinic data-autosave=on data-back="/"><h3>医院地址 {SAVED}</h3>
         <input name=address size=40 value="{esc(setting("clinic_address"))}" onchange="locate(this)" placeholder="如：北京市朝阳区建国路">
-        <input type=hidden name=lat value="{esc(setting("clinic_lat"))}"><input type=hidden name=lon value="{esc(setting("clinic_lon"))}"> <button>保存</button>
+        <input type=hidden name=lat value="{esc(setting("clinic_lat"))}"><input type=hidden name=lon value="{esc(setting("clinic_lon"))}">
         {map_box(setting("clinic_address"), setting("clinic_lat"), setting("clinic_lon"))}
         <small>新病人的住址会在医院附近（约 30 公里内）的地图上查找</small></form>'''
-    return page('<a href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + cards)
+    return page('<a class=back href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + cards)
 
 
 def save_clinic(f):  # POST /settings/clinic: the address, and where the map found it (lat / lon, from the page)

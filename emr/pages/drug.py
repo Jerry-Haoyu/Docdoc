@@ -1,6 +1,6 @@
 """Drugs: the 新增药品 dialog (opened from the portal, /drugs and the 病史 dialog), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, change, db, one
-from ..ui import dose, esc, num, options, page
+from ..ui import SAVED, dose, esc, num, options, page
 from .rx import drug_row
 
 
@@ -47,7 +47,7 @@ def drug_page(q):  # edit one drug
     did, name, maker, unit, route, price, cost, note, per_unit, count = one(
         "SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),))
     per = unit_text(unit)
-    return page(f'''<a href="/">← 首页</a><form class=card method=post action=/drug><h2>编辑药品</h2>
+    return page(f'''<a class=back href="/">← 首页</a><form class=card method=post action=/drug data-autosave=on data-back="/"><h2>编辑药品 {SAVED}</h2>
         <input type=hidden name=id value={did}>
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
@@ -61,7 +61,7 @@ def drug_page(q):  # edit one drug
         <label>单价（元/{per}） <input name=price type=number step=any min=0 value="{num(price)}"></label>
         <label>成本（元/{per}） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
         <label>说明<br><textarea name=note rows=4 cols=50>{esc(note or "")}</textarea></label>
-        <button>保存</button> <button class=red formaction=/drug/delete formnovalidate
+        <button>完成</button> <button class=red formaction=/drug/delete formnovalidate
         onclick="return confirm('确定删除该药品？')">删除药品</button></form>''')
 
 

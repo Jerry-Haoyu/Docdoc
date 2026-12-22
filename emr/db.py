@@ -4,7 +4,7 @@ The real data is ~/小诊所数据/clinic.db: outside the code folder (which syn
 moving or deleting the code never touches it. Dummy data instead: EMR_DB=test.db (see scripts/seed.py).
 Never delete or rebuild clinic.db: a schema change must come with an ALTER TABLE for databases that already exist.
 Every `with db:` block is one transaction, written to disk when it ends. Daily copies: see backup.py."""
-import os, sqlite3
+import os, re, sqlite3
 from pathlib import Path
 
 # visit.site / visit.cause: picked from these (or typed freely); the portal pie counts anything else as 其他
@@ -14,6 +14,7 @@ CAUSES = [("感染性", "#2563eb"), ("损伤与中毒", "#92400e"), ("肿瘤", "
 CAUSE_ICONS = {"感染性": "🦠", "损伤与中毒": "🩹", "肿瘤": "🧬", "免疫": "🛡️", "其他": "❓"}  # pictures in the 病史 dialog
 ROUTES = ["口服", "静脉注射", "外用"]  # drug.route = index here
 FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠"]  # rx.fluid = index here
+HISTORY = ["药物史", "过往病史", "家族史", "手术史"]  # a patient's 其他病史: patient_history.kind
 FLUID_ML = [100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
 # visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
@@ -77,7 +78,7 @@ for table, column, decl in [
         ("visit", "deleted", "INTEGER NOT NULL DEFAULT 0"),    # a deleted 病史 likewise: hidden everywhere, kept
         ("patient", "no_disease", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 基础疾病 无 (asked: none); 0 and no entries = 未填写
         ("patient", "no_allergy", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 药物过敏 无; likewise
-        ("patient", "history", "TEXT"),                        # 家族史 / 手术或者外伤史 (free text); NULL = nothing written
+        ("patient", "history", "TEXT"),                        # old: 其他病史 as one text, before patient_history; kept, only read once below
         # old, replaced by drug.dose / count below (only read once, to convert): 常用剂量 "1 2 5"; 规格 0.75 g per 支
         ("drug", "presets", "TEXT"), ("drug", "spec", "REAL"), ("drug", "spec_unit", "TEXT"),
         # a prescription line's own copy of its unit, frozen with the price when the visit is paid (see RX_LINE), so editing
@@ -111,6 +112,18 @@ for table, column, decl in [
                 db.execute(f"UPDATE combo_drug SET qty = qty * {spec.format('combo_drug')} WHERE {spec.format('combo_drug')} IS NOT NULL")
                 db.execute("UPDATE drug SET dose = spec, unit = spec_unit, price = price / spec, cost = cost / spec WHERE spec > 0 AND spec_unit > ''")
                 db.execute("UPDATE drug SET count = CAST(substr(presets, 1, instr(presets || ' ', ' ') - 1) AS REAL) WHERE presets > ''")
+if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'patient_history'").fetchone():
+    with db:  # once: the old single text goes to its types: under 家族史 / 手术或者外伤史 as headed there, anything else to 过往病史
+        db.execute("BEGIN")  # table and texts together, or neither
+        db.execute("""CREATE TABLE patient_history(patient_id INTEGER NOT NULL REFERENCES patient, kind TEXT NOT NULL, text TEXT NOT NULL,
+            PRIMARY KEY (patient_id, kind))""")
+        for pid, text in db.execute("SELECT id, history FROM patient WHERE history IS NOT NULL").fetchall():
+            kind, parts = "过往病史", {}
+            for line in text.splitlines():
+                if head := re.match(r"\s*(家族史|手术或者外伤史)[：:]", line):
+                    kind, line = {"家族史": "家族史"}.get(head[1], "手术史"), line[head.end():]
+                parts.setdefault(kind, []).append(line)
+            db.executemany("INSERT INTO patient_history VALUES(?,?,?)", [(pid, k, "\n".join(x).strip()) for k, x in parts.items() if "".join(x).strip()])
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
     db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
         WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")

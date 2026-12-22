@@ -1,5 +1,5 @@
 """Check creating / editing a 病史:  python3 -m tests.test_visit   (uses an in-memory database)"""
-import os
+import os, re
 
 os.environ["EMR_DB"] = ":memory:"
 from emr.db import db
@@ -178,22 +178,41 @@ assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
 # 新病人 from the home page's search: the typed name is filled in
 from emr.pages.patient import patient_form
 assert '<input name=name required value="张伟">' in patient_page({"name": "张伟"}) and '<input name=name required value="">' in patient_page({})
-# templated text boxes: 病史 (主诉 / 体格检查 / 诊断) and the patient's 其他病史 (家族史 / 手术或者外伤史)
+# templated text boxes: 病史 (主诉 / 体格检查 / 诊断)
 from emr.pages.patient import save_history
 html = patient_page({"id": "1"})
 assert "<textarea name=note autofocus>主诉：\n\n体格检查：\n\n诊断：\n</textarea>" in html  # a new 病史 starts with the headings
-assert ">家族史：\n手术或者外伤史：\n</textarea>" in html
-assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("其他病史：") < html.index("单击查看，双击修改")  # own row, above the timeline
+assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("其他病史：") < html.index("单击打开")  # own row, above the timeline
 v3 = int(save_visit({"id": "1", "note": "主诉：\r\n\r\n体格检查：\r\n\r\n诊断：\r\n"}).split("v=")[1])  # sent back untouched (browsers: \r\n)
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("",)  # counts as nothing written
 save_visit({"id": "1", "v": str(v3), "note": "主诉：咳嗽3天\r\n\r\n体格检查：咽红\r\n\r\n诊断：上感\r\n"})
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽3天\n\n体格检查：咽红\n\n诊断：上感",)
 assert "主诉：咳嗽3天" in patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("<dialog id=edit>")[1]  # editing shows what was written
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v3,))  # out of the way of the checks below
-save_history({"id": "1", "history": "家族史：\r\n手术或者外伤史：\r\n"})
-assert db.execute("SELECT history FROM patient WHERE id = 1").fetchone() == (None,)
-save_history({"id": "1", "history": "家族史：父亲高血压\r\n手术或者外伤史：2019 阑尾切除"})
-assert ">家族史：父亲高血压\n手术或者外伤史：2019 阑尾切除</textarea>" in patient_page({"id": "1"})
+# 其他病史: one text per type; only the types written show as boxes, each opening its text
+assert "未填写" in html.split("其他病史：")[1].split("病史 <small>")[0] and "class=\"chip\"" not in html
+save_history({"id": "1", "kind": "家族史", "text": "父亲高血压\r\n<b>"})
+save_history({"id": "1", "kind": "手术史", "text": "2019 阑尾切除"})
+save_history({"id": "1", "kind": "手术史", "text": "2020 阑尾切除"})
+hist = lambda: db.execute("SELECT kind, text FROM patient_history WHERE patient_id = 1 ORDER BY kind").fetchall()
+assert hist() == [("家族史", "父亲高血压\n<b>"), ("手术史", "2020 阑尾切除")]
+html = patient_page({"id": "1"})
+assert html.count('class="chip"') == 2 and ">父亲高血压\n&lt;b&gt;</textarea>" in html and html.count("name=kind value=") == 6  # 4 types + 基础疾病, 药物过敏
+save_history({"id": "1", "kind": "手术史"})  # emptied: gone
+assert hist() == [("家族史", "父亲高血压\n<b>")] and patient_page({"id": "1"}).count('class="chip"') == 1
+for bad in ({"id": "1", "text": "x"}, {"id": "1", "kind": "别的", "text": "x"}, {"id": "999", "kind": "家族史", "text": "x"}):
+    try:
+        save_history(bad)
+        raise AssertionError(bad)
+    except (KeyError, ValueError):
+        pass
+# autosave: new, on, and only on closing once the nurse has it (until paid)
+modes = lambda v: re.findall(r"action=/visit data-autosave=(\w+)", patient_page({"id": "1", "v": str(v), "edit": "1"}))
+av = int(save_visit({"id": "1", "note": "x"}).split("v=")[1])
+assert modes(av) == ["new", "on"]
+db.execute("UPDATE visit SET iv_sent = '2026-01-01 10:00' WHERE id=?", (av,)); assert modes(av) == ["new", "close"]
+db.execute("UPDATE visit SET paid = '2026-01-01 11:00' WHERE id=?", (av,)); assert modes(av) == ["new", "on"]
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (av,))
 # 修改信息: basic info changed in place; an age-only birthday shows as the age again
 from emr.pages.patient import delete_visit, edit_diseases
 add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址"})

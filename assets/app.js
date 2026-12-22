@@ -173,21 +173,24 @@ document.addEventListener('dragend', () => { dragged = null; dropMark(null); });
 function editDrug(name) {
   const d = name.dataset, row = name.closest('tr'), dialog = document.createElement('dialog');
   dialog.className = 'editdrug';
-  dialog.innerHTML = `<h3></h3>
+  dialog.innerHTML = `<div class=head><h3></h3><small class=saved>关闭时自动保存</small><button type=button class=x>⊗</button></div>
     <label>单位 <input class=qty name=unit placeholder="g / 粒 / 片"></label>
     <label>单位剂量 <input class=qty name=dose type=number step=any min=0 placeholder="如 0.75"></label>
     <label>默认单位数 <input class=qty name=count type=number step=any min=0 placeholder="如 3"></label>
-    <p><small>开处方时：单位剂量 × 单位数 = 总量；两个数都可以在处方里修改</small></p>
-    <p class=pay><button type=button class=green>保存</button><button type=button class=gray>取消</button></p>`;
+    <p><small>开处方时：单位剂量 × 单位数 = 总量；两个数都可以在处方里修改</small></p>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
   const f = name => dialog.querySelector(`[name=${name}]`);
   f('unit').value = d.unit; f('dose').value = d.per; f('count').value = d.count;
-  const [save, cancel] = dialog.querySelectorAll('button');
-  cancel.onclick = () => dialog.close();
+  const values = () => ['unit', 'dose', 'count'].map(k => f(k).value).join('|'), before = values(), save = dialog.querySelector('.x');
+  dialog.oncancel = e => { e.preventDefault(); save.click(); };  // Esc
   dialog.onclose = () => dialog.remove();
-  dialog.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } };  // Enter saves, not the 病史
+  dialog.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } };  // Enter closes and saves, not the 病史
   save.onclick = async () => {
-    if (![...dialog.querySelectorAll('input')].every(i => i.reportValidity())) return;
+    if (values() === before) return dialog.close();
+    if (![...dialog.querySelectorAll('input')].every(i => i.checkValidity())) {
+      if (confirm('还有修改没有保存。\n\n确定：放弃这些修改　取消：回去继续填')) dialog.close();
+      return;
+    }
     save.disabled = true;
     try {
       const body = new URLSearchParams({id: row.dataset.id, fluids: d.fluids, unit: f('unit').value, dose: f('dose').value, count: f('count').value});
@@ -227,6 +230,116 @@ function turn(button) {
 function showUnit(input) {
   for (const u of input.form.querySelectorAll('.u')) u.textContent = input.value.trim() || '单位';
 }
+// Autosave: every form that edits something saved has data-autosave. What is in it (fields()) is compared with what was last
+// saved: once a second, and at Esc, ✕, 完成 and 返回, which all save and then leave (done()). data-autosave = on; new: a new 病史,
+// made at its first change; close: saved only on leaving. data-back: the page to show afterwards.
+const autosaved = () => [...document.querySelectorAll('form[data-autosave]')];
+const pageForm = () => document.querySelector('dialog[open]') ? null : autosaved().find(f => !f.closest('dialog'));
+function fields(form) {  // as the server gets them: nothing empty, nothing of a drug that isn't ticked; sorted, so moved rows are no change
+  const out = new URLSearchParams();
+  for (const el of form.elements) {
+    if (!el.name || el.value === '' || el.type === 'submit' || (el.type === 'checkbox' || el.type === 'radio') && !el.checked) continue;
+    if (el.closest('tr[data-id]')?.querySelector('.tick:not(:checked)')) continue;
+    out.append(el.name, el.value);
+  }
+  out.sort();
+  return out;
+}
+function say(form, text, bad) {
+  const note = form.querySelector('.saved');
+  note.textContent = text;
+  note.classList.toggle('bad', !!bad);
+}
+async function save(form, force) {  // -> is everything in it saved?
+  while (form.busy) await form.busy;  // one at a time, so a new 病史 is made only once
+  const body = fields(form), text = body.toString();
+  if (text === form.saved && !force) return true;
+  if (!form.checkValidity()) {
+    say(form, '还没保存：有内容没填好', true);
+    return false;
+  }
+  form.busy = (async () => {
+    try {
+      const making = form.dataset.autosave === 'new' && !form.elements.v;
+      const r = await fetch(form.action, {method: 'POST', body, redirect: making ? 'follow' : 'manual'});
+      if (!r.ok && r.type !== 'opaqueredirect') {
+        form.failed = text;  // no use sending the same again
+        throw r.status === 400 ? '请检查填写的内容' : r.status;
+      }
+      if (making) {  // from now on it changes that one
+        form.made = new URL(r.url).searchParams.get('v');
+        form.append(Object.assign(document.createElement('input'), {type: 'hidden', name: 'v', value: form.made}));
+        body.append('v', form.made);
+        body.sort();
+      }
+      form.saved = body.toString();
+      form.changed = true;
+      say(form, '✓ 已自动保存');
+      return true;
+    } catch (e) {
+      say(form, '还没保存：' + (e instanceof TypeError ? '连不上服务器' : e), true);
+      return false;
+    } finally {
+      form.busy = null;
+    }
+  })();
+  return form.busy;
+}
+async function done(form, force) {
+  if (form.leaving) return;
+  form.leaving = true;
+  const dialog = form.closest('dialog'), ok = await save(form, force);
+  if (!ok && !confirm('还有修改没有保存。\n\n确定：放弃这些修改　取消：回去继续填')) {
+    form.leaving = false;
+    if (dialog && !dialog.open) dialog.showModal();
+    form.reportValidity();
+    return;
+  }
+  form.saved = fields(form).toString();
+  if (dialog && ok && !form.changed) {  // nothing new to show
+    if (dialog.open) dialog.close();
+    else form.leaving = false;
+  } else location = form.dataset.back + (form.made ? '&v=' + form.made : '');
+}
+document.addEventListener('DOMContentLoaded', () => {
+  for (const form of autosaved()) {
+    form.saved = fields(form).toString();
+    const dialog = form.closest('dialog');
+    if (!dialog) continue;
+    dialog.addEventListener('keydown', e => {  // caught here: the browser may close it whatever a 'cancel' handler says
+      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); done(form); }
+    });
+    dialog.addEventListener('cancel', e => { if (e.target === dialog) { e.preventDefault(); done(form); } });  // closed in another way
+    dialog.addEventListener('close', () => { if (form.leaving) form.leaving = false; else done(form); });
+  }
+  setInterval(() => {
+    for (const form of autosaved()) {
+      if (form.dataset.autosave === 'close' || form.leaving || form.busy) continue;
+      const now = fields(form).toString();
+      // changed, and nothing typed for a second; a number still being typed waits until its box is left
+      if (now !== form.saved && now === form.seen && now !== form.failed && !(form.contains(document.activeElement) && document.activeElement.type === 'number')) save(form);
+      form.seen = now;
+    }
+  }, 1000);
+});
+document.addEventListener('submit', e => {  // 完成 / 创建病史; a button with its own formaction (删除) goes through as it is
+  if (!e.target.matches('[data-autosave]')) return;
+  if (e.submitter?.hasAttribute('formaction')) return void (e.target.saved = fields(e.target).toString());
+  e.preventDefault();
+  done(e.target, e.target.dataset.autosave === 'new' && !e.target.elements.v);  // 创建病史 makes one even if nothing was written
+});
+document.addEventListener('click', e => {
+  const form = e.target.closest?.('a.back') && !e.metaKey && pageForm();
+  if (form) { e.preventDefault(); done(form); }
+});
+document.addEventListener('keydown', e => {
+  const form = e.key === 'Escape' && !e.isComposing && pageForm();
+  if (form) { e.preventDefault(); done(form); }
+});
+addEventListener('pagehide', () => {  // the window closed, or another link clicked: send what is left
+  for (const form of autosaved())
+    if (!form.busy && !form.leaving && fields(form).toString() !== form.saved && form.checkValidity()) navigator.sendBeacon(form.action, fields(form));
+});
 // Home page: 未找到？点击添加新病人 takes a Chinese name typed in the patient search along to the new-patient form
 function newPatient(link) {
   const q = document.querySelector('[data-tbody=prows]').value.trim();
@@ -338,12 +451,6 @@ function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in t
     if (row && head && head !== row && row.dataset.bottle !== head.dataset.id) join(row, head);
   }
   for (const tbody of form.querySelectorAll('.pick tbody')) seatAll(tbody);  // rows were moved: bottles back together
-}
-function node(link, e) {  // timeline: click = view that 病史, double click = edit it
-  e.preventDefault();
-  clearTimeout(link.wait);
-  if (e.detail > 1) location = link.href + '&edit=1';
-  else link.wait = setTimeout(() => location = link.href, 250);  // wait: a second click may be coming
 }
 // 病史 dialog pictures: the human model (assets/body.svg, data-site) and the 疾病成因 boxes (data-cause)
 function pick(e) {  // click on a picture -> fill in 疾病定位 / 疾病成因

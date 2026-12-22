@@ -55,4 +55,18 @@ lines = d.execute(f"SELECT rx.qty, {RX_LINE} FROM rx JOIN drug d ON d.id = rx.dr
 assert lines == [(2, 16, "g", 0.5), (2.25, 8, "g", 0.75), (2, 1, "粒", None)]  # 0.5g × 4 = 2g, 0.75g × 3 = 2.25g, 2粒
 assert [q * p for q, p, *_ in lines] == [32, 18, 2]  # what they cost before: 4 × ¥8, 3 × ¥6, 2 × ¥1
 assert d.execute("SELECT qty, bottle FROM combo_drug ORDER BY drug_id").fetchall() == [(1.5, None), (6, None)]  # 2支 -> 1.5g
+# 其他病史 as one text (before patient_history) goes to its types, once; the old text is kept
+d.executescript("""DROP TABLE patient_history; DELETE FROM patient;
+INSERT INTO patient(id, name, history) VALUES(1, 'a', '家族史：父亲高血压
+母亲糖尿病
+手术或者外伤史：2019 阑尾'), (2, 'b', '哮喘
+家族史:无'), (3, 'c', '家族史：
+手术或者外伤史：'), (4, 'd', NULL);""")
+d.close()
+for _ in range(2):  # opened twice: no second conversion
+    importlib.reload(emr.db)
+    assert emr.db.db.execute("SELECT * FROM patient_history ORDER BY patient_id, kind").fetchall() == \
+        [(1, "家族史", "父亲高血压\n母亲糖尿病"), (1, "手术史", "2019 阑尾"), (2, "家族史", "无"), (2, "过往病史", "哮喘")]
+    assert emr.db.db.execute("SELECT history FROM patient WHERE id = 2").fetchone() == ("哮喘\n家族史:无",)
+    emr.db.db.close()
 print("ok")

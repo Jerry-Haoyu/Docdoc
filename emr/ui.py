@@ -12,6 +12,9 @@ CSS, JS = (ASSETS / "style.css").read_text(encoding="utf-8"), (ASSETS / "app.js"
 BODY = (ASSETS / "body.svg").read_text(encoding="utf-8")  # the human model in the 病史 dialog: see pick() in app.js
 
 
+SAVED = "<small class=saved>自动保存</small>"  # in a form with data-autosave: what app.js last did, see save()
+
+
 def tag(s):
     return f'<span class="tag {STATES[s][1]}">{STATES[s][0]}</span>'
 

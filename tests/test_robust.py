@@ -24,6 +24,7 @@ with db:
     INSERT INTO patient(id, name) VALUES(1, '王芳'), (2, '没有病史');
     INSERT INTO choice(id, kind, name) VALUES(10, 'surgery', '清创缝合'), (11, 'disease', '高血压'), (12, 'allergy', '青霉素');
     INSERT INTO patient_disease VALUES(1, 11);
+    INSERT INTO patient_history VALUES(1, '药物史', '青霉素');
     INSERT INTO drug(id, name, maker, unit, route, price, cost, note, dose, count) VALUES(1, '头孢', '厂', 'g', 1, 10, 5, '说明', 0.75, 3),
         (2, '布洛芬', NULL, '', 0, 1, NULL, NULL, NULL, NULL), (3, '地塞米松', NULL, 'mg', 1, 1, NULL, NULL, NULL, 5);
     INSERT INTO combo(id, name, group_id, price, fee) VALUES(1, '炎1', 1, NULL, 5), (2, '牙1', NULL, 200, 0), (3, '空的', NULL, NULL, 0);
@@ -51,7 +52,7 @@ VISIT = {"id": "1", "site": "皮肤", "cause": "感染性", "note": "诊断：�
 DRUG = {"name": "新药", "route": "静脉注射", "maker": "厂", "price": "2", "cost": "1", "unit": "g", "dose": "0.5", "count": "2", "note": "说明"}
 COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5", "t1": "on", "n1": "2", "d1": "0.5", "t3": "on", "n3": "5", "b3": "1"}
 POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a"}, {"id": "1", "name": "改", "age": "30"}],
-         "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "history": "家族史：无"}],
+         "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "kind": "家族史", "text": "无"}],
          "/visit": [VISIT, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note": "结账后"}], "/visit/delete": [{"v": "1"}],
          "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
          "/send_iv": [{"v": "1"}], "/pay": [{"v": "1", "method": "0"}], "/iv": [{"v": "2"}], "/iv/undo": [{"v": "3"}],

@@ -77,7 +77,9 @@ iframe{flex:1;border:0;width:100%}
 /* 基础疾病 | 药物过敏 | 其他病史: one row of three columns, above the timeline */
 .conds{display:grid;grid-template-columns:1fr 1fr 2fr;gap:1em}
 .conds>div+div{border-left:1px solid #e5e7eb;padding-left:1em}
-.conds textarea{width:100%;resize:vertical;margin:.4em 0 .2em}
+.chip{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;margin:.4em .4em 0 0}  /* 其他病史: a type written so far */
+.small{width:min(34em,92vw)}.small textarea{width:100%;resize:vertical;margin:.6em 0}
+.saved{font-size:13px;font-weight:normal;margin-left:auto}.saved.bad{color:#dc2626;font-weight:bold}
 .allergy li{color:#dc2626;font-weight:bold}  /* 药物过敏: hard to miss */
 .conds li.none{color:#16a34a;font-weight:bold}  /* 无: asked, none */
 .newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;

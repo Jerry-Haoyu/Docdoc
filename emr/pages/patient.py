@@ -5,8 +5,8 @@ from datetime import date
 
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, RX_LINE, SITES, STATES, VITALS, change, db, one, setting, state
-from ..ui import BODY, age, dose, esc, map_box, num, options, page, tag
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, RX_LINE, SITES, STATES, VITALS, change, db, one, setting, state
+from ..ui import BODY, SAVED, age, dose, esc, map_box, num, options, page, tag
 from .drug import new_drug_dialog
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
 
@@ -15,15 +15,16 @@ def patient_form(p=None, name=""):  # 新病人 (name: from the home page's sear
     pid, name, sex, dob, phone, address = p or (None, name, None, "", "", "")
     near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""  # the address map looks near the clinic
     only_age = len(dob or "") == 4  # just a birth year: show it as an age
-    return page(f'<a href="{f"/p?id={pid}" if pid else "/"}">← 返回</a><form class=card method=post action=/patient>'
-                f'{f"<input type=hidden name=id value={pid}>" if pid else ""}<h2>{"修改信息" if pid else "新病人"}</h2>'
+    auto = f' data-autosave=on data-back="/p?id={pid}"' if pid else ""
+    return page(f'<a class=back href="{f"/p?id={pid}" if pid else "/"}">← 返回</a><form class=card method=post action=/patient{auto}>'
+                f'{f"<input type=hidden name=id value={pid}>" if pid else ""}<h2>{"修改信息 " + SAVED if pid else "新病人"}</h2>'
                 f'<label>姓名 <input name=name required value="{esc(name)}"></label>'
                 f'<label>性别 <select name=sex>{options([("男", "男"), ("女", "女")], sex)}</select></label>'
                 f'<label>年龄 <input class=qty name=age type=number min=0 max=149 value="{age(dob) if only_age else ""}"> 岁　'
                 f'或 出生日期 <input name=dob type=date value="{"" if only_age else esc(dob or "")}"></label>'
                 f'<label>电话 <input name=phone type=tel value="{esc(phone or "")}"></label>'
                 f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{esc(near)}" value="{esc(address or "")}"></label>'
-                f'{map_box()}<button>{"保存" if pid else "创建"}</button></form>')
+                f'{map_box()}<button>{"完成" if pid else "创建"}</button></form>')
 
 
 def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog] [&info=1: 修改信息]; no id: 新病人 [&name=]
@@ -45,13 +46,14 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
         <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
     head = f'''<a href="/">← 首页</a><div class=card><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
         性别：{esc(sex or "")} · {age(dob)}岁 · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
+    past, past_dialogs = past_history(pid, f"/p?id={pid}" + (f"&v={vid}" if vid else ""))
     # its own row, above the timeline: allergies are in view before anything is prescribed
     conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病")}</div><div class=allergy>{choices(pid, "allergy", "药物过敏")}</div>
-        <div>{past_history(pid)}</div></div>'''
-    history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
+        <div>{past}</div></div>'''
+    history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击打开，修改自动保存</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="document.getElementById(\'new\').showModal()">新增病史 <span>⊕</span></button>'
     lists = "".join(f'<datalist id={k}>{"".join(f"<option>{n}" for n, _ in items)}</datalist>' for k, items in (("sites", SITES), ("causes", CAUSES)))
-    dialogs = lists + new_drug_dialog() + visit_dialog(pid, name)
+    dialogs = lists + past_dialogs + new_drug_dialog() + visit_dialog(pid, name)
     current = ""
     if visits:
         v = {v[0]: v for v in visits}[vid]  # KeyError if v isn't one of this patient's visits
@@ -75,16 +77,15 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
         note = preview(note or "")
         delete = (f'<form method=post action=/visit/delete class=del><input type=hidden name=v value={vid}><button class=link title="删除此病史" '
                   f'onclick="return confirm(\'确定删除 {created[:10]} 的病史？\')">✕</button></form>')
-        boxes += (f'<div class="box {"down" if i % 2 else "up"} {"sel" if vid == selected else ""}" style="{col}"><a href="/p?id={pid}&v={vid}" onclick="node(this, event)">'
+        boxes += (f'<div class="box {"down" if i % 2 else "up"} {"sel" if vid == selected else ""}" style="{col}"><a href="/p?id={pid}&v={vid}&edit=1">'
                   f'<b>{created[:10]}</b> {esc(" · ".join(filter(None, (site, cause))))}<br>{esc(note[:24] + ("…" if len(note) > 24 else ""))}'
                   f'<br><small>{esc("、".join(filter(None, (drugs, ops))))}</small></a>{delete}</div>'
                   f'<div class="dot {STATES[state(sent, done, paid)][1]}" style="{col}"></div>')
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
 
 
-# Text boxes start with these headings to fill in; saved with nothing written under them, they count as empty (see written)
+# The text box starts with these headings to fill in; saved with nothing written under them, it counts as empty (see written)
 NOTE_TEMPLATE = "主诉：\n\n体格检查：\n\n诊断：\n"  # a 病史's main text
-HISTORY_TEMPLATE = "家族史：\n手术或者外伤史：\n"  # the patient's 其他病史
 
 
 def written(text, template):  # what was typed into a templated box, "" if only the template (whatever the spacing / line ends)
@@ -92,11 +93,20 @@ def written(text, template):  # what was typed into a templated box, "" if only 
     return "" if "".join(text.split()) == "".join(template.split()) else text
 
 
-def past_history(pid):  # 家族史 / 手术或者外伤史: free text; the 保存 button turns orange once something is changed
-    text, = db.execute("SELECT history FROM patient WHERE id=?", (pid,)).fetchone()
-    return f'''<form method=post action=/patient/history><input type=hidden name=id value={pid}><b>其他病史：</b>
-        <textarea name=history rows=4 oninput="this.form.querySelector('button').className = 'orange'">{esc(text or HISTORY_TEMPLATE)}</textarea>
-        <button class=gray>保存</button></form>'''
+def past_history(pid, back):
+    """其他病史, one text per type (HISTORY): (＋ and a small box per type written so far, the dialogs they open). ＋ asks for the
+    type first; a box opens its text. back: the page to show again after a change."""
+    texts = dict(db.execute("SELECT kind, text FROM patient_history WHERE patient_id=?", (pid,)))
+    opens = lambda k, css: f'''<button type=button class="{css}" onclick="this.closest('dialog')?.close(); document.getElementById('hist{k}').showModal()">{HISTORY[k]}</button>'''
+    boxes = "".join(opens(k, "chip") for k, kind in enumerate(HISTORY) if kind in texts)
+    pick = f'''<dialog id=histnew class=small><div class=head><h2>选择病史类型</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
+        {"".join(opens(k, "big gray") for k in range(len(HISTORY)))}</dialog>'''
+    edits = "".join(f'''<dialog id=hist{k} class=small><form method=post action=/patient/history data-autosave=on data-back="{back}">
+        <input type=hidden name=id value={pid}><input type=hidden name=kind value={kind}>
+        <div class=head><h2>{kind}</h2>{SAVED}<button type=button class=x onclick="done(this.form)">⊗</button></div>
+        <textarea name=text rows=10 autofocus>{esc(texts.get(kind, ""))}</textarea><button class=big>完成</button></form></dialog>''' for k, kind in enumerate(HISTORY))
+    return f'''<b>其他病史：</b> <button type=button title="新增病史" onclick="document.getElementById('histnew').showModal()">＋</button>
+        <div>{boxes or "<small>未填写</small>"}</div>''', pick + edits
 
 
 NONE = {"disease": "no_disease", "allergy": "no_allergy"}  # the patient column that says 无 for each list
@@ -179,7 +189,7 @@ def visit_card(vid):
 def visit_dialog(pid, name, v=None):
     """新增病史 (v None) or 修改病史 (v = a row of patient_page's visits query).
     Ticked drugs and surgeries are the 处方 (see rx.py); the rest stay hidden until searched for."""
-    vid, created, site, cause, note, _, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
+    vid, created, site, cause, note, sent, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
     key = "edit" if v else "new"  # dialog id, and prefix of its table ids (both dialogs can be on the page)
     chosen = {d: rest for d, *rest in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle, dose FROM rx WHERE visit_id=?", (vid,))}
     combos = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
@@ -189,16 +199,19 @@ def visit_dialog(pid, name, v=None):
     rx = "<p>已结账，处方不可修改</p>" if paid else \
         f'<div class=pick>{drug_pickers(key, chosen, combos=True, chosen_combos=combos)}{picker(key + "op", "surgeries", ops, "简单普通外科手术")}</div>'
     causes = "".join(f'<button type=button class=cbox data-cause="{c}"><span>{icon}</span>{c}</button>' for c, icon in CAUSE_ICONS.items())
+    # autosave (app.js): a prescription the nurse can already see is saved only when the dialog is closed, never half typed
+    mode = "new" if not v else "close" if sent and not paid else "on"
+    note_saved = "<small class=saved>护士已收到：关闭时才保存</small>" if mode == "close" else SAVED
     # Enter would submit half-filled; only the textarea (new line) and Chinese input (picks a character) may use it
-    return f'''<dialog id={key}><form method=post action=/visit onkeydown="return event.key != 'Enter' || event.isComposing || event.target.tagName == 'TEXTAREA'">
+    return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}" onkeydown="return event.key != 'Enter' || event.isComposing || event.target.tagName == 'TEXTAREA'">
 <input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
-<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"}</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
+<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"}</h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
 <div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>
   <textarea name=note autofocus>{esc(note or NOTE_TEMPLATE)}</textarea></div>
 <div class=vitals>{vitals_inputs(vid)}</div>
-{rx}<button class=big>{"保存修改" if v else "创建病史"}</button></form></dialog>'''
+{rx}<button class=big>{"完成" if v else "创建病史"}</button></form></dialog>'''
 
 
 # ---------- POST actions: take form dict, return where to redirect ----------
@@ -297,10 +310,16 @@ def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) chan
     return back(vid)
 
 
-def save_history(f):  # POST /patient/history: the 其他病史 box
-    pid, text = int(f["id"]), written(f.get("history", ""), HISTORY_TEMPLATE)
+def save_history(f):  # POST /patient/history: one type of 其他病史; emptied = removed
+    pid, kind, text = int(f["id"]), f["kind"], f.get("text", "").replace("\r\n", "\n").strip()
+    if kind not in HISTORY:
+        raise ValueError(kind)
+    one("SELECT 1 FROM patient WHERE id=? AND NOT deleted", (pid,))
     with db:
-        change("UPDATE patient SET history=? WHERE id=? AND NOT deleted", (text or None, pid))
+        if text:
+            db.execute("INSERT OR REPLACE INTO patient_history VALUES(?,?,?)", (pid, kind, text))
+        else:
+            db.execute("DELETE FROM patient_history WHERE patient_id=? AND kind=?", (pid, kind))
     return f"/p?id={pid}"
 
 
