@@ -44,7 +44,8 @@ function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_
     } else if (isNew) {  // there it can only be searched for
       box().checked = false;
       tick(box());
-      for (const n of row.querySelectorAll('.qty, .count')) n.value = '';
+      row.querySelector('.qty').value = '';
+      update(row);
       row.hidden = true;
     }
     seatAll(tbody);
@@ -64,7 +65,7 @@ async function createDrug(e) {  // the board's 添加
     const row = addRow(prefix, body.get('route'), await r.text());
     dialog.close();
     row.scrollIntoView({block: 'nearest'});
-    row.querySelector('.count, .qty').focus();
+    row.querySelector('.qty').focus();
   } catch (err) {
     alert('添加失败：' + err);
   } finally {
@@ -112,8 +113,8 @@ function leave(row) {  // 移出 (or unticked): back to a bottle of its own; the
   } else {
     const [next, ...rest] = members(row);
     if (!next) return;
-    for (const k of ['f', 'm'])  // the next drug is the bottle's first now: the fluid is on it
-      next.querySelector(`[name=${k}${next.dataset.id}]`).value = row.querySelector(`[name=${k}${row.dataset.id}]`).value;
+    const to = next.querySelectorAll('select');  // the next drug is the bottle's first now: the fluid is on it (联合用药 have none)
+    row.querySelectorAll('select').forEach((from, k) => { to[k].value = from.value; });
     setBottle(next, null);
     for (const m of rest) setBottle(m, next);
   }
@@ -176,7 +177,7 @@ function editDrug(name) {
     <label>单位 <input class=qty name=unit placeholder="g / 粒 / 片"></label>
     <label>单位剂量 <input class=qty name=dose type=number step=any min=0 placeholder="如 0.75"></label>
     <label>默认单位数 <input class=qty name=count type=number step=any min=0 placeholder="如 3"></label>
-    <p><small>开处方时：单位数 × 单位剂量 = 总量；也可以直接填总量</small></p>
+    <p><small>开处方时：单位数 × 单位剂量 = 总量；两个数都可以在处方里修改</small></p>
     <p class=pay><button type=button class=green>保存</button><button type=button class=gray>取消</button></p>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
   const f = name => dialog.querySelector(`[name=${name}]`);
@@ -200,10 +201,7 @@ function editDrug(name) {
         if (n === 'd' + row.dataset.id && +f('dose').value !== +d.per) continue;  // 单位剂量 just changed: the new one
         const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v;
       }
-      const box = fresh.querySelector('.tick');
-      fresh.querySelector('.qty').required = box.checked;
-      const n = fresh.querySelector('.count');
-      if (n?.value) counted(n);  // 单位数 kept: 总量 by the new 单位剂量
+      update(fresh);
       if (tbody.all) tbody.all[tbody.all.indexOf(row)] = fresh;
       row.remove();
       if (bottle) join(fresh, tbody.querySelector(`tr[data-id="${bottle}"]`));  // still in the same bottle
@@ -290,50 +288,50 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
 }
 // Prescription pickers (pages/rx.py): a ticked row is prescribed and needs its quantity (or price)
 function tick(box) {
-  const amount = box.closest('tr').querySelector('.qty');
-  amount.required = box.checked;
-  if (!box.checked) {
-    amount.setCustomValidity('');  // an unticked row is not prescribed, whatever its amount
-    leave(box.closest('tr'));  // out of any shared bottle
+  const row = box.closest('tr'), n = row.querySelector('.qty');
+  if (!box.checked) leave(row);  // out of any shared bottle
+  else if (!n.value) {  // its 默认单位数, if it has one
+    if (row.dataset.count) n.value = row.dataset.count;
+    else n.focus();
   }
-  if (box.checked && !amount.value) {  // its 默认单位数, if it has one
-    const row = box.closest('tr'), n = row.querySelector('.count'), count = row.dataset.count;
-    if (count && n) { n.value = count; counted(n); }
-    else if (count) { amount.value = count; amount.setCustomValidity(''); }
-    else (n || amount).focus();
+  update(row);
+}
+function typed(input) {  // typing a quantity ticks the row; clearing it unticks
+  const row = input.closest('tr');
+  if (input.matches('.qty')) row.querySelector('.tick').checked = input.value !== '';
+  update(row);
+}
+function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位数 × 单位剂量
+  const on = row.querySelector('.tick').checked, n = row.querySelector('.qty'), per = row.querySelector('.per');
+  for (const el of [n, per]) {
+    if (!el) continue;
+    el.required = on;
+    el.setCustomValidity(on && el.dataset.positive && el.value !== '' && +el.value <= 0 ? '数量须大于 0' : '');
   }
-}
-function counted(el) {  // 单位数 or 单位剂量 typed: 总量 = 单位数 × 单位剂量
-  const row = el.closest('tr'), amount = row.querySelector('.qty'), n = row.querySelector('.count'), per = row.querySelector('.per');
-  if (n.value === '' && el === per) return;  // the 总量 was typed in, or nothing yet
-  amount.value = n.value === '' || per.value === '' ? '' : +(n.value * per.value).toFixed(6);
-  if (n.value !== '' && per.value === '') return;  // being retyped: still prescribed, and the empty 总量 can't be saved
-  typed(amount);
-}
-function typed(amount, direct) {  // typing a quantity ticks the row; clearing it unticks. direct: the 总量 typed in, not counted
-  const count = direct && amount.closest('tr').querySelector('.count');
-  if (count) count.value = '';
-  const box = amount.closest('tr').querySelector('.tick');
-  box.checked = amount.value !== '';
-  amount.required = box.checked;
-  amount.setCustomValidity(amount.dataset.positive && amount.value !== '' && +amount.value <= 0 ? '数量须大于 0' : '');
+  if (per) row.querySelector('output').textContent = n.value && per.value ? +(n.value * per.value).toFixed(6) : '—';
 }
 function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers
   const form = box.form;
+  const drugs = JSON.parse(box.dataset.fill), rowOf = id => form.elements['t' + id]?.closest('tr');
   let below = box.closest('tr');  // drugs in the same picker go right under the combo, in order
-  for (const [id, qty] of JSON.parse(box.dataset.fill)) {
+  for (const [id, n, per] of drugs) {
     const t = form.elements['t' + id];
     if (!t) continue;
     t.checked = box.checked;
     if (box.checked) {
-      form.elements['q' + id].value = qty;  // the 总量
-      if (form.elements['n' + id]) form.elements['n' + id].value = '';
-      form.elements['q' + id].setCustomValidity('');  // a combo's quantity is always above 0
+      form.elements['n' + id].value = n;
+      form.elements['d' + id].value = per;
       const row = t.closest('tr');
       row.hidden = false;
       if (row.parentNode === below.parentNode) { below.after(row); below = row; }
     }
     tick(t);
+  }
+  for (const [id, , , bottle] of box.checked ? drugs : []) {  // 同瓶, as saved in the combo
+    const row = rowOf(id);
+    let head = bottle && rowOf(bottle);
+    if (head?.dataset.bottle) head = rowOf(head.dataset.bottle);  // that one is in another's bottle already: all in there
+    if (row && head && head !== row && row.dataset.bottle !== head.dataset.id) join(row, head);
   }
   for (const tbody of form.querySelectorAll('.pick tbody')) seatAll(tbody);  // rows were moved: bottles back together
 }

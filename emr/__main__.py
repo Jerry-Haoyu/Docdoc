@@ -1,7 +1,7 @@
 """小诊所 EMR server (see README.md):   python3 -m emr     (real data in ~/小诊所数据; dummy data: EMR_DB=test.db python3 -m emr)
 Doctor: http://localhost/    Nurse: http://xiaoyiyuan.local/nurse    Doctor's phone: http://xiaoyiyuan.local/camera
 """
-import email, email.policy, os, signal, socket, sqlite3, subprocess, sys, threading, traceback
+import base64, email, email.policy, hmac, html, os, secrets, signal, socket, sqlite3, subprocess, sys, threading, time, traceback
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -17,11 +17,30 @@ POST = {"/patient": patient.add_patient, "/patient/delete": patient.delete_patie
         "/disease": patient.edit_diseases, "/send_iv": patient.send_iv, "/pay": patient.pay, "/iv": nurse.iv_done, "/iv/undo": nurse.iv_undo,
         "/drug": drug.save_drug, "/drug/delete": drug.delete_drug, "/drug/defaults": drug.save_defaults,
         "/combo": combo.save_combo, "/combo/delete": combo.delete_combo, "/settings": settings.save_settings, "/settings/clinic": settings.save_clinic, "/photo": photo.upload, "/photo/delete": photo.delete_photo}
+# The doctor's username and password: the first two lines of login.txt, next to the database. Read at every request, so a change
+# counts at once. The nurse's and the camera's pages need none (OPEN); everything else does, on this computer too.
+LOGIN = Path(DB_PATH).resolve().parent / "login.txt"
+OPEN = {"/nurse", "/nurse/history", "/iv", "/iv/undo", "/camera", "/photo"}
 MAX_UPLOAD = 100_000_000  # bytes; a few phone photos at once
 # Each connection gets its own thread: browsers (the phone's Safari too) open spare connections and send nothing on them,
 # and a one-at-a-time server waits on such a connection while a real request (a photo upload) waits behind it.
 # The pages themselves still run one at a time, under LOCK: one database connection, and photo.open_visit.
 LOCK = threading.Lock()
+
+
+def make_login():  # the first start: a random password, never an open door
+    if not LOGIN.exists():
+        LOGIN.touch(mode=0o600)  # readable by this user only
+        LOGIN.write_text(f"doctor\n{secrets.token_hex(4)}\n\n第一行是用户名，第二行是密码。改好保存即可，不用重启。\n", encoding="utf-8")
+
+
+def logged_in(header):  # header: "Basic <base64 of username:password>", from the browser's own login box
+    try:
+        user, password = (line.strip() for line in LOGIN.read_text(encoding="utf-8-sig").splitlines()[:2])
+        given = base64.b64decode(header.removeprefix("Basic "))
+    except (OSError, ValueError):  # no login.txt, fewer than two lines, or nonsense sent: nobody gets in
+        return False
+    return bool(user and password) and hmac.compare_digest(given, f"{user}:{password}".encode())
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -51,6 +70,16 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, table, path, read):  # read(): the fields sent; one left empty is not in there at all
         if path not in table:
             return self.send_error(404)
+        given = self.headers.get("Authorization", "")
+        if path not in OPEN and not logged_in(given):
+            if given:
+                time.sleep(1)  # a wrong password: slows down guessing
+            body = f"<!doctype html><meta charset=utf-8><h2>请登录</h2><p>用户名和密码在诊所电脑的这个文件里：{html.escape(str(LOGIN))}</p>".encode()
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="EMR", charset="UTF-8"')  # the browser asks, and remembers
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            return self.wfile.write(body)
         try:
             with LOCK:
                 out = table[path](read())
@@ -123,6 +152,8 @@ def announce(stop, every=5):
 if __name__ == "__main__":
     print("Doctor: http://localhost/   Nurse: http://xiaoyiyuan.local/nurse   Doctor's phone: http://xiaoyiyuan.local/camera")
     print("Database:", Path(DB_PATH).resolve(), flush=True)
+    make_login()
+    print("Username and password:", LOGIN, flush=True)
     backup.start(Path(os.environ.get("EMR_BACKUPS") or Path(DB_PATH).resolve().parent / "backups"),
                  os.environ.get("EMR_CLOUD") and Path(os.environ["EMR_CLOUD"]))
     signal.signal(signal.SIGTERM, signal.default_int_handler)  # `kill` stops cleanly, like Ctrl+C

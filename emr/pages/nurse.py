@@ -27,7 +27,7 @@ def iv_lines(vid):
 def nurse_page(q):
     cards = "".join(f'''<button class="card wait" name=v value={vid}><b>{esc(name)}</b> <small>已等{mins}分钟</small>
         <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, _, name, mins in iv_queue())
-    return page(f'''<div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
+    return page(f'''<body class=nurse><div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
         <form method=post action=/iv><div id=live>{cards or "<div class=card>暂无等待注射的病人</div>"}</div></form>''', refresh=True, title="护士站")
 
 
@@ -35,9 +35,9 @@ def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
     rows = db.execute("""SELECT v.id, p.name, v.iv_done, v.paid FROM visit v JOIN patient p ON p.id = v.patient_id
         WHERE v.iv_done IS NOT NULL AND NOT v.deleted ORDER BY v.iv_done DESC LIMIT 15""")
     cards = "".join(f'''<div class=card><div class=head><span><b>{esc(name)}</b> <small>{done[5:16]} 开始输液</small></span>
-        {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><small>{iv_lines(vid)}</small></div>'''
+        {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><p>{iv_lines(vid)}</p></div>'''
                     for vid, name, done, paid in rows)
-    return page(f'''<div class=head><h2>历史</h2><a href=/nurse><button class=gray>← 返回</button></a></div>
+    return page(f'''<body class=nurse><div class=head><h2>历史</h2><a href=/nurse><button class=gray>← 返回</button></a></div>
         <form method=post action=/iv/undo>{cards or "<div class=card>还没有记录</div>"}</form>''', title="护士站")
 
 

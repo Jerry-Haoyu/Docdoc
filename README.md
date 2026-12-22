@@ -21,6 +21,13 @@ folder and opens the browser, so it always runs the latest code. Rebuild it only
 
 **Tests:** `.venv/bin/python3 -m tests` runs them all; one alone: `.venv/bin/python3 -m tests.test_visit`
 
+## Login
+
+The doctor's pages ask for a username and password (the browser remembers them; the nurse's and the camera's pages ask for none).
+Both are in `~/小诊所数据/login.txt`, next to the database: **line 1 the username, line 2 the password**. The first start makes
+it, with a random password. To change them, edit the file in TextEdit and save; no restart. Forgot it? Look in the file.
+With `EMR_DB=test.db` the file is `login.txt` in this folder. The Wi-Fi traffic itself is not encrypted (http).
+
 ## New machine
 
 1. **Old Mac:** quit the server (`lsof -ti tcp:80 | xargs kill`), so the two Macs don't both answer to xiaoyiyuan.local.

@@ -19,6 +19,7 @@ const ev = async x => {  // run it in the page
 };
 const check = (label, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) { bad++; console.log('FAIL', label, JSON.stringify(got)); } };
 await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Input.setInterceptDrags', {enabled: true});
+await cmd('Network.enable'); await cmd('Network.setExtraHTTPHeaders', {headers: {Authorization: 'Basic ' + btoa('doctor:pw')}});
 await cmd('Emulation.setDeviceMetricsOverride', {width: 1300, height: 1000, deviceScaleFactor: 1, mobile: false});
 const open = async u => { await cmd('Page.navigate', {url: `http://127.0.0.1:${WEB}${u}`}); await sleep(700); };
 const row = i => `document.querySelector('dialog[open] tr[data-id="${i}"]')`;
@@ -57,6 +58,22 @@ check('saved together', await ev(`document.querySelector('.card table').innerTex
   '项目 剂量 溶媒 溶媒量 金额 头孢 3 × 0.75g = 2.25g 5%葡萄糖 250ml ¥2.25 ↳ 地塞米松 5g ↑ 同瓶 ¥5.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
 await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(500); await open('/nurse');
 check('nurse sees the bottle', await ev(`document.querySelector('.wait p').innerText`), '头孢 3 × 0.75g = 2.25g + 地塞米松 5g + 维生素C 1g + 5%葡萄糖 250ml\n利巴韦林 1g');
+// 联合用药: dragged together there, together when the combo is ticked in a 病史
+await open('/combos');
+await ev(`document.getElementById('newcombo').showModal()`);
+for (const i of [1, 2, 3]) await ev(`${row(i)}.hidden = false`);
+await ev(`${row(1)}.querySelector('.tick').click()`); await drag(2, 1); await drag(3, 1);
+await ev(`${row(3)}.querySelector('.qty').value = 1`);
+check('combo: dragged into one bottle', [await st(1), await st(2), await st(3)], [[true, '3', null], [true, '5', '1'], [true, '1', '1']]);
+await ev(`${row(1)}.querySelector('.samebottle button').click()`); check('combo: first drug 移出, the rest together', [(await st(1))[2], (await st(2))[2] || (await st(3))[2]].map(x => !!x), [false, true]);
+await drag(1, 2); check('combo: and back', await ev(`document.querySelectorAll('#newcombo tr.bottle').length`), 3);
+await ev(`(()=>{const f=document.querySelector('#newcombo form'); f.elements.name.value='瓶'; f.requestSubmit()})()`); await sleep(700);
+await open('/p?id=1'); await ev(`document.getElementById('new').showModal(); document.querySelector('#new tr.combo .tick').click()`);
+check('combo ticked in a 病史: one bottle, amounts filled in', await ev(`[...document.querySelectorAll('#newiv tr.bottle')].map(r => r.dataset.id + ':' + r.querySelector('output').textContent).sort().join()`), '1:2.25,2:5,3:1');
+check('one first drug', await ev(`document.querySelectorAll('#newiv tr.bottle:not(.member)').length`), 1);
+if (process.env.SHOT) {  // a picture, to look at
+  const {writeFileSync} = await import('fs'); await ev(`document.querySelector('#newiv').closest('.scroll').style.maxHeight='none'; document.querySelector('#new .pick').scrollIntoView()`); writeFileSync(process.env.SHOT, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); }
+await ev(`document.querySelector('#new tr.combo .tick').click()`); check('unticked: all gone', await ev(`document.querySelectorAll('#newiv tr.bottle, #newiv tr:not(.combo) .tick:checked').length`), 0);
 } else if (part === 'drugs') {  // ➕未找到需要的药物？添加, the 同瓶 bar, 移出
 const order = () => ev(`[...document.querySelectorAll('#newiv tr')].filter(r=>r.querySelector('.tick').checked).map(r=>r.dataset.id+(r.dataset.bottle?'>'+r.dataset.bottle:'')+(r.classList.contains('bottle')?'*':'')).join(' ')`);
 const fl = i => ev(`${row(i)}.querySelector('[name=f${i}]').value+'/'+${row(i)}.querySelector('[name=m${i}]').value`);
@@ -103,19 +120,19 @@ await ev(`document.querySelector('[title="上一页"]').click()`); check('< goes
 } else {  // 单位数 × 单位剂量 = 总量
 const v = (c, i=1) => ev(`${row(i)}.querySelector('.${c}').value`);
 const type = (c, x) => ev(`(()=>{const e=${row(1)}.querySelector('.${c}'); e.value='${x}'; e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
-const vals = async () => [await v('count'), await v('per'), await v('qty'), await ev(`${row(1)}.querySelector('.tick').checked`)];
+const vals = async () => [await v('qty'), await v('per'), await ev(`${row(1)}.querySelector('output').textContent`), await ev(`${row(1)}.querySelector('.tick').checked`)];
 await open('/p?id=1');
 await ev(`document.getElementById('new').showModal(); [1,2,3,4].forEach(i=>{const r=document.querySelector('#newiv tr[data-id="'+i+'"]'); r.hidden=false; if(i<4) r.querySelector('.tick').click()}); ${row(3)}.querySelector('.qty').value=1; join(${row(2)},${row(1)})`);
 check('prefilled', await vals(), ['3','0.75','2.25',true]);
-await type('per','0.5'); check('per edited', await vals(), ['3','0.5','1.5',true]);
-await type('count','4'); check('count edited', await vals(), ['4','0.5','2',true]);
-await type('per',''); check('per cleared: still ticked, total empty', await vals(), ['4','','',true]);
+await type('per','0.5'); check('a drug without 单位剂量 has both boxes', await ev(`[...${row(2)}.querySelectorAll('.dose input')].map(x => x.value).join() + '=' + ${row(2)}.querySelector('output').textContent`), '5,1=5');
+check('per edited', await vals(), ['3','0.5','1.5',true]);
+await type('qty','4'); check('count edited', await vals(), ['4','0.5','2',true]);
+await type('per',''); check('per cleared: still ticked, total empty', await vals(), ['4','','—',true]);
 check('and cannot be saved', await ev(`document.querySelector('#new form').checkValidity()`), false);
 await type('per','0'); check('per 0 refused', await ev(`document.querySelector('#new form').checkValidity()`), false);
 await type('per','0.6'); check('retyped', await vals(), ['4','0.6','2.4',true]);
-await type('qty','7'); check('total typed directly', await vals(), ['','0.6','7',true]);
-await type('per','0.5'); check('per without count leaves total', await vals(), ['','0.5','7',true]);
-await type('count','2'); check('counted again', await vals(), ['2','0.5','1',true]);
+await type('per','0.5');
+await type('qty','2'); check('counted again', await vals(), ['2','0.5','1',true]);
 const edit = async (o) => { await ev(`editDrug(${row(1)}.querySelector('.dname'))`); await ev(`(()=>{const d=document.querySelector('.editdrug'); for (const [k,x] of Object.entries(${JSON.stringify(o)})) d.querySelector('[name='+k+']').value=x; d.querySelector('.green').click()})()`); await sleep(400); };
 await edit({count: 5}); check('drug default count changed: own per kept', await vals(), ['2','0.5','1',true]);
 check('still one bottle', await ev(`document.querySelectorAll('#newiv tr.bottle').length`), 2);

@@ -51,12 +51,12 @@ def combos_page(q):  # GET /combos: one card per group; combos in no group (or a
 def combo_page(q):  # GET /combo?id=
     cid = int(q["id"])
     row = one("SELECT name, group_id, price, fee FROM combo WHERE id=?", (cid,))
-    chosen = {d: (qt, None, None, None, None) for d, qt in db.execute("SELECT drug_id, qty FROM combo_drug WHERE combo_id=?", (cid,))}
+    chosen = {d: (qt, None, None, b, None) for d, qt, b in db.execute("SELECT drug_id, qty, bottle FROM combo_drug WHERE combo_id=?", (cid,))}
     return page(f'<a href="/combos">← 联合用药</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen, *row[1:])}</div>{new_drug_dialog()}')
 
 
 def save_combo(f):  # POST /combo: new (no id) or changed
-    lines = [(d["id"], d["qty"]) for d in ticked_drugs(f)]
+    lines = [(d["id"], d["qty"], d["bottle"]) for d in ticked_drugs(f)]
     if not lines:
         raise ValueError("联合用药至少要有一种药")
     group = int(f["group"]) if f.get("group") else None
@@ -73,7 +73,7 @@ def save_combo(f):  # POST /combo: new (no id) or changed
             db.execute("DELETE FROM combo_drug WHERE combo_id=?", (cid,))
         else:
             cid = db.execute("INSERT INTO combo(name, group_id, price, fee) VALUES(?,?,?,?)", vals).lastrowid
-        db.executemany("INSERT INTO combo_drug VALUES(?,?,?)", [(cid, *x) for x in lines])
+        db.executemany("INSERT INTO combo_drug(combo_id, drug_id, qty, bottle) VALUES(?,?,?,?)", [(cid, *x) for x in lines])
     return "/combos"
 
 

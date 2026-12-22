@@ -84,10 +84,10 @@ for table, column, decl in [
         # the drug later doesn't change a paid 病史 (filled in below for lines from before). rx.spec / spec_unit: old, as above
         ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
         # IV: the drug whose bottle this one shares (同瓶; same fluid and ml as it); NULL = a bottle of its own
-        ("rx", "bottle", "INTEGER"),
+        ("rx", "bottle", "INTEGER"), ("combo_drug", "bottle", "INTEGER"),  # a combo's drugs likewise: put together when it is ticked
         # A drug's amounts: 单位剂量 (dose) = how much of its unit one 单位 holds, e.g. 0.75 (g); 默认单位数 (count) = how many
         # 单位 a prescription fills in, e.g. 3; NULL = none. A prescription line's qty is the 总量 in the unit (2.25 g), and its
-        # dose the 单位剂量 it was counted in (3 × 0.75g = 2.25g), NULL = the 总量 was typed in.
+        # dose the 单位剂量 it was counted in (3 × 0.75g = 2.25g), NULL = just the 总量.
         ("rx", "dose", "REAL"), ("drug", "dose", "REAL"), ("drug", "count", "REAL"),
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee

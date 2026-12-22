@@ -20,12 +20,12 @@ for bad in ({"route": "吸入", "name": "x"}, {"route": "口服", "name": "x", "
 assert db.execute("SELECT COUNT(*) FROM drug").fetchone() == (1,)
 
 save_drug({"route": "口服", "name": "布洛芬", "unit": "粒", "price": "1"})
-save_combo({"name": "炎1", "t1": "on", "q1": "2", "t2": "on", "q2": "12"})  # no IV fluid in a combo
+save_combo({"name": "炎1", "t1": "on", "n1": "2", "t2": "on", "n2": "12"})  # no IV fluid in a combo
 combo = lambda: db.execute("SELECT drug_id, qty FROM combo_drug ORDER BY drug_id").fetchall()
 assert combo() == [(1, 2), (2, 12)]
-save_combo({"id": "1", "name": "炎1", "t2": "on", "q2": "6"})  # edit: 碘伏 dropped
+save_combo({"id": "1", "name": "炎1", "t2": "on", "n2": "6"})  # edit: 碘伏 dropped
 assert combo() == [(2, 6)]
-for bad in ({"name": "空"}, {"id": "9", "name": "x", "t2": "on", "q2": "1"}):
+for bad in ({"name": "空"}, {"id": "9", "name": "x", "t2": "on", "n2": "1"}):
     try:
         save_combo(bad)  # no drugs / no such combo
         raise AssertionError(bad)
@@ -34,13 +34,13 @@ for bad in ({"name": "空"}, {"id": "9", "name": "x", "t2": "on", "q2": "1"}):
 # groups (炎🔥 / 牙🦷 to start) and the two ways to price a combo
 from emr.pages.combo import combos, combos_page
 yan, ya = [i for i, in db.execute("SELECT id FROM choice WHERE kind = 'combo_group' ORDER BY id")]
-save_combo({"name": "牙1", "group": str(ya), "mode": "sum", "fee": "10", "t2": "on", "q2": "6"})  # 布洛芬 6 × ¥1 + 10
-save_combo({"name": "牙2", "group": str(ya), "mode": "custom", "price": "200", "t2": "on", "q2": "6"})
+save_combo({"name": "牙1", "group": str(ya), "mode": "sum", "fee": "10", "t2": "on", "n2": "6"})  # 布洛芬 6 × ¥1 + 10
+save_combo({"name": "牙2", "group": str(ya), "mode": "custom", "price": "200", "t2": "on", "n2": "6"})
 assert [(n, total, how) for _, n, _, total, how, _ in combos()] == [("炎1", 6, ""), ("牙1", 16, "含操作费 ¥10.00"), ("牙2", 200, "自定价")]
 html = combos_page({})
 assert html.index("炎🔥") < html.index("牙🦷") < html.index("牙1") < html.index("未分类") < html.index("炎1")  # 炎1 has no group
-for bad in ({"name": "x", "mode": "custom", "t2": "on", "q2": "1"}, {"name": "x", "group": "999", "t2": "on", "q2": "1"},
-            {"name": "x", "fee": "-1", "t2": "on", "q2": "1"}):
+for bad in ({"name": "x", "mode": "custom", "t2": "on", "n2": "1"}, {"name": "x", "group": "999", "t2": "on", "n2": "1"},
+            {"name": "x", "fee": "-1", "t2": "on", "n2": "1"}):
     try:
         save_combo(bad)  # 自定价 left empty / no such group / negative fee
         raise AssertionError(bad)
@@ -48,6 +48,22 @@ for bad in ({"name": "x", "mode": "custom", "t2": "on", "q2": "1"}, {"name": "x"
         pass
 db.execute("DELETE FROM combo WHERE id > 1")
 delete_combo({"id": "1"})
+# 同瓶 in a combo: saved, shown again when edited, and passed on to the 病史 picker
+import html as h, json, re
+from emr.pages.combo import combo_page
+db.execute("INSERT INTO drug(id, name, unit, route, dose) VALUES(51, '甲', 'g', 1, 0.75), (52, '乙', 'mg', 1, NULL), (53, '丙', 'g', 1, NULL), (54, '丁', 'g', 1, NULL)")
+save_combo({"name": "瓶", "t51": "on", "n51": "3", "t52": "on", "n52": "5", "b52": "51", "t53": "on", "n53": "1", "b53": "52", "t54": "on", "n54": "1", "t2": "on", "n2": "6", "b2": "51"})
+cid, = db.execute("SELECT id FROM combo WHERE name = '瓶'").fetchone()
+assert db.execute("SELECT drug_id, qty, bottle FROM combo_drug WHERE combo_id=? ORDER BY drug_id", (cid,)).fetchall() == \
+    [(2, 6, None), (51, 2.25, None), (52, 5, 51), (53, 1, 51), (54, 1, None)]  # 布洛芬 is not IV: in no bottle
+page = combo_page({"id": str(cid)})
+assert "data-id=52 data-bottle=51 class=member" in page and "name=b53 value=51" in page and "<select name=f51>" not in page  # no fluid here
+fill = lambda: {i: b for i, _, _, b in json.loads(h.unescape(re.search(rf'name=c{cid} onchange="combo\(this\)" data-fill="([^"]*)"', drug_pickers("new", {}, combos=True))[1]))}
+from emr.pages.rx import drug_pickers
+assert fill() == {51: None, 52: 51, 53: 51, 54: None, 2: None} and "↳ 乙 5mg" in drug_pickers("new", {}, combos=True)
+db.execute("UPDATE drug SET deleted = 1 WHERE id = 51")  # the bottle's first drug deleted since: the others stay together
+assert sorted(fill().items(), key=str) in ([(2, None), (52, None), (53, 52), (54, None)], [(2, None), (52, 53), (53, None), (54, None)])
+delete_combo({"id": str(cid)})
 # ➕未找到需要的药物？添加, always next to each drug picker's search box: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
 from emr.pages.drug import drug_row_page
 from emr.pages.rx import drug_pickers
@@ -57,7 +73,7 @@ did = db.execute("SELECT id FROM drug WHERE name = '阿莫西林'").fetchone()[0
 assert where == f"/drug/row?id={did}&fluids=1"
 assert db.execute("SELECT maker, unit, route, price, cost FROM drug WHERE id=?", (did,)).fetchone() == (None, "", 1, 0, None)
 html = drug_row_page({"id": str(did), "fluids": "1"})
-assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
+assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=n{did}" in html and f"name=d{did}" in html and " required" in html and f"name=f{did}" in html
 assert f"name=f{did}" not in drug_row_page({"id": str(did), "fluids": "0"})  # in the 联合用药 form: no IV fluid
 assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
 # 单位剂量 / 默认单位数: a drug added from a picker comes ticked at its 默认单位数
@@ -66,13 +82,13 @@ where = save_drug({"name": "地塞米松", "route": "静脉注射", "unit": "mg"
 did = int(where.split("id=")[1].split("&")[0])
 assert db.execute("SELECT unit, dose, count FROM drug WHERE id=?", (did,)).fetchone() == ("mg", None, 5)
 html = drug_row_page({"id": str(did), "fluids": "1"})
-assert f'name=q{did} type=number step=any min=0 placeholder="总量" value="5"' in html and f"name=n{did}" not in html  # no 单位剂量: 5mg
+assert f'name=n{did} type=number step=any min=0 placeholder="单位数" value="5"' in html and 'placeholder="单位剂量" value="1"' in html  # no 单位剂量: 5 × 1mg
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "g", "dose": "0.75", "count": "3"})
 assert "单位剂量 0.75g" in drugs_page({}) and "默认 3 × 0.75g = 2.25g" in drugs_page({})
 assert 'name=dose type=number step=any min=0 value="0.75"' in drug_page({"id": str(did)})
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: ticked with nothing filled in
 assert db.execute("SELECT dose, count FROM drug WHERE id=?", (did,)).fetchone() == (None, None)
-assert 'placeholder="总量" value=""' in drug_row_page({"id": str(did)})
+assert 'placeholder="单位数" value=""' in drug_row_page({"id": str(did)})
 # ➕未找到需要的药物？添加: the full board, from the pickers of 新增病史 / 修改病史 but not of a paid one; every field is saved
 from emr.pages.patient import patient_page
 db.execute("INSERT INTO patient(id, name) VALUES(1, '王芳')")

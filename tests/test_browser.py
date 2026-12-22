@@ -18,6 +18,8 @@ def serve():  # one part's own server, in its own process: prints its port
         db.execute("INSERT INTO patient(id, name) VALUES(1, '测试')")
         db.execute("""INSERT INTO drug(id, name, unit, route, price, dose, count) VALUES(1, '头孢', 'g', 1, 1, 0.75, 3), (2, '地塞米松', 'g', 1, 1, NULL, 5),
             (3, '维生素C', 'g', 1, 1, NULL, NULL), (4, '利巴韦林', 'g', 1, 1, NULL, 1), (5, '布洛芬', 'g', 0, 1, NULL, 2)""")
+    app.LOGIN = Path(tempfile.mkdtemp()) / "login.txt"
+    app.LOGIN.write_text("doctor\npw\n")
     srv = app.server(0)
     print(srv.server_port, flush=True)
     srv.serve_forever()

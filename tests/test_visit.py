@@ -14,14 +14,14 @@ with db:
     db.execute("INSERT INTO choice(id, kind, name) VALUES(10, 'surgery', '清创缝合')")
 lines = lambda: db.execute("SELECT drug_id, qty, price, fluid, fluid_ml FROM rx ORDER BY drug_id").fetchall()
 
-assert save_visit({"id": "1", "site": "呼吸系统", "cause": "感染性", "note": "咳嗽", "t1": "on", "q1": "2", "f1": "0", "m1": "250", "o10": "on", "p10": "80", "q2": "5"}) == "/p?id=1&v=1"
+assert save_visit({"id": "1", "site": "呼吸系统", "cause": "感染性", "note": "咳嗽", "t1": "on", "n1": "2", "f1": "0", "m1": "250", "o10": "on", "p10": "80", "n2": "5"}) == "/p?id=1&v=1"
 assert lines() == [(1, 2, 10, 0, 250)]  # 布洛芬 has a quantity but no tick: not prescribed
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # price changes after prescribing
-save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "改", "t1": "on", "q1": "3", "f1": "1", "m1": "500", "t2": "on", "q2": "12", "p10": "80"})  # edit: o1 unticked = surgery removed
+save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "改", "t1": "on", "n1": "3", "f1": "1", "m1": "500", "t2": "on", "n2": "12", "p10": "80"})  # edit: o1 unticked = surgery removed
 assert db.execute("SELECT site, cause, note FROM visit").fetchone() == ("皮肤", "", "改")
 assert lines() == [(1, 3, 99, 1, 500), (2, 12, 1, None, None)]  # not paid yet: today's price
 assert db.execute("SELECT COUNT(*) FROM op").fetchone() == (0,)
-save_visit({"id": "1", "v": "1", "t1": "on", "q1": "3", "t2": "on", "q2": "12"})  # IV fluid left on 默认
+save_visit({"id": "1", "v": "1", "t1": "on", "n1": "3", "t2": "on", "n2": "12"})  # IV fluid left on 默认
 assert lines() == [(1, 3, 99, None, None), (2, 12, 1, None, None)]
 # the bill follows the drug's price until paid (a price set after prescribing, e.g. for a drug quick-added at ¥0, counts) ...
 from emr.pages.patient import visit_card
@@ -38,7 +38,7 @@ assert "已结账（现金）¥72.00" in card1()
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # back to what the checks below expect
 save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "结账后"})  # paid: text changes, 处方 stays
 assert db.execute("SELECT note FROM visit").fetchone() == ("结账后",) and len(lines()) == 2
-for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "1", "t2": "on"}, {"id": "1", "t1": "on", "q1": "1", "f1": "9", "m1": "250"}):
+for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "n2": "-1"}, {"id": "1", "t2": "on"}, {"id": "1", "t1": "on", "n1": "1", "f1": "9", "m1": "250"}):
     try:
         save_visit(bad)  # another patient's visit / negative quantity / ticked without quantity / unknown IV fluid
         raise AssertionError(bad)
@@ -52,29 +52,29 @@ from emr.pages.nurse import iv_lines
 from emr.pages.patient import patient_page
 save_drug({"name": "头孢呋辛", "route": "静脉注射", "unit": "g", "price": "8"})
 cef = db.execute("SELECT id FROM drug WHERE name = '头孢呋辛'").fetchone()[0]
-v4 = int(save_visit({"id": "1", f"t{cef}": "on", f"q{cef}": "3"}).split("v=")[1])
+v4 = int(save_visit({"id": "1", f"t{cef}": "on", f"n{cef}": "3"}).split("v=")[1])
 card4 = lambda: visit_card(v4)
 assert "<td>3g<td>" in card4()
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})  # the name, double-clicked, opens the editor with the drug's settings
 assert 'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-per="" data-count=""' in html
-assert f"name=n{cef}" not in html  # no 单位剂量: only the 总量
+assert f'name=d{cef} type=number step=any min=0 placeholder="单位剂量" value="1"' in html  # no 单位剂量: 单位数 × 1
 assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3"}) == f"/drug/row?id={cef}&fluids=1"
 assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 8)
 row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 3 × 0.75g = 2.25g
-assert 'data-per="0.75" data-count="3"' in row and 'value="3"> × <input class=per ' in row and 'value="0.75">g = ' in row and 'placeholder="总量" value="2.25"' in row
-save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4", f"q{cef}": "99"})  # counted: 单位数 × 单位剂量 (q ignored)
+assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and "g = <output>2.25</output>g" in row
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})  # × the drug's 单位剂量
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
 assert "<td>4 × 0.75g = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per g: 3g × ¥8
 assert "头孢呋辛 4 × 0.75g = 3g" in iv_lines(v4)  # the nurse sees the same
-assert 'value="4"> × <input class=per ' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
-save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"q{cef}": "2"})  # the 总量 typed in
-assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (2, None) and "<td>2g<td>" in card4()
+assert 'placeholder="单位数" value="4"' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": "1"})  # counted in ones
+assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (2, 1) and "<td>2 × 1g = 2g<td>" in card4()
 # 单位剂量 changed for this prescription only: the drug keeps its own
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": "0.5"})
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (1, 0.5) and "<td>2 × 0.5g = 1g<td>" in card4()
 assert db.execute("SELECT dose FROM drug WHERE id=?", (cef,)).fetchone() == (0.75,) and "2 × 0.5g = 1g" in iv_lines(v4)
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})
-assert 'value="0.5">g = ' in html.split("<dialog id=edit>")[1] and 'value="0.75">g = ' in html.split("<dialog id=edit>")[0]  # 新增病史: the drug's
+assert 'placeholder="单位剂量" value="0.5"' in html.split("<dialog id=edit>")[1] and 'placeholder="单位剂量" value="0.75"' in html.split("<dialog id=edit>")[0]  # 新增病史: the drug's
 for bad in ("0", "-1", "nan", "inf", "abc"):
     try:
         save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": bad})
@@ -110,10 +110,10 @@ db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v4,))  # out of the way o
 # IV: several drugs in one bottle (同瓶: b<id> = the drug whose bottle it shares), sharing that drug's fluid
 with db:
     db.execute("INSERT INTO drug(id, name, unit, route, price) VALUES(31, '地塞米松', 'mg', 1, 1), (32, '维生素C', 'g', 1, 2), (33, '利巴韦林', '支', 1, 3)")
-bv = int(save_visit({"id": "1", "t1": "on", "q1": "2", "f1": "0", "m1": "250",
-                     "t31": "on", "q31": "5", "b31": "1", "f31": "3", "m31": "500",  # its own fluid is ignored: it shares 头孢's
-                     "t32": "on", "q32": "1", "b32": "31",                          # into 地塞米松's, which is 头孢's: 头孢's
-                     "t33": "on", "q33": "1", "f33": "1", "m33": "100"}).split("v=")[1])
+bv = int(save_visit({"id": "1", "t1": "on", "n1": "2", "f1": "0", "m1": "250",
+                     "t31": "on", "n31": "5", "b31": "1", "f31": "3", "m31": "500",  # its own fluid is ignored: it shares 头孢's
+                     "t32": "on", "n32": "1", "b32": "31",                          # into 地塞米松's, which is 头孢's: 头孢's
+                     "t33": "on", "n33": "1", "f33": "1", "m33": "100"}).split("v=")[1])
 assert db.execute("SELECT drug_id, fluid, fluid_ml, bottle FROM rx WHERE visit_id=? ORDER BY drug_id", (bv,)).fetchall() == \
     [(1, 0, 250, None), (31, 0, 250, 1), (32, 0, 250, 1), (33, 1, 100, None)]
 from emr.pages.nurse import iv_lines
@@ -124,9 +124,9 @@ html = patient_page({"id": "1", "v": str(bv), "edit": "1"}).split("<dialog id=ed
 assert "<tr data-id=31 data-bottle=1 class=member>" in html and "<input type=hidden name=b31 value=1>" in html
 assert "<tr data-id=1>" in html and "name=b1 " not in html  # 头孢 is the bottle's first
 for odd in ({"b31": "2"}, {"b31": "33"}, {"b31": "31"}):  # into a drug that's not IV (布洛芬) / not ticked / itself: its own bottle
-    save_visit({"id": "1", "v": str(bv), "t1": "on", "q1": "2", "t31": "on", "q31": "5", "f31": "3", "m31": "500", **odd})
+    save_visit({"id": "1", "v": str(bv), "t1": "on", "n1": "2", "t31": "on", "n31": "5", "f31": "3", "m31": "500", **odd})
     assert db.execute("SELECT fluid, fluid_ml, bottle FROM rx WHERE visit_id=? AND drug_id = 31", (bv,)).fetchone() == (3, 500, None), odd
-save_visit({"id": "1", "v": str(bv), "t1": "on", "q1": "2", "b1": "31", "t31": "on", "q31": "5", "b31": "1"})  # each in the other's: no loop
+save_visit({"id": "1", "v": str(bv), "t1": "on", "n1": "2", "b1": "31", "t31": "on", "n31": "5", "b31": "1"})  # each in the other's: no loop
 assert sorted(db.execute("SELECT drug_id, bottle FROM rx WHERE visit_id=?", (bv,)).fetchall()) in ([(1, 31), (31, None)], [(1, None), (31, 1)])
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (bv,))  # out of the way of the checks below
 # vital signs: empty = 未测量; out of range or half a blood pressure refused
@@ -151,29 +151,29 @@ from emr.pages.patient import delete_patient, patient_page, visit_card
 with db:
     db.execute("INSERT INTO combo(id, name, fee) VALUES(1, '炎1', 15), (2, '牙1', 0)")
     db.execute("UPDATE combo SET price = 200 WHERE id = 2")
-    db.execute("INSERT INTO combo_drug VALUES(1, 1, 2), (2, 2, 6)")
-v2 = int(save_visit({"id": "1", "c1": "on", "t1": "on", "q1": "2", "c2": "on", "t2": "on", "q2": "6"}).split("v=")[1])
+    db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(1, 1, 2), (2, 2, 6)")
+v2 = int(save_visit({"id": "1", "c1": "on", "t1": "on", "n1": "2", "c2": "on", "t2": "on", "n2": "6"}).split("v=")[1])
 card = lambda: visit_card(v2)
 assert "结账 ¥413.00" in card() and "含于联合用药" in card()  # 头孢 2 × ¥99 + 操作费 15 + 牙1 ¥200 (布洛芬 included)
-assert 'name=c2 onchange="combo(this)" data-fill="[[2, 6.0]]" checked' in patient_page({"id": "1", "v": str(v2), "edit": "1"})  # still ticked
+assert 'name=c2 onchange="combo(this)" data-fill="[[2, 6.0, 1, null]]" checked' in patient_page({"id": "1", "v": str(v2), "edit": "1"})  # still ticked
 db.execute("UPDATE combo SET price = 300 WHERE id = 2")
-save_visit({"id": "1", "v": str(v2), "c2": "on", "t2": "on", "q2": "6"})  # edit: 炎1 dropped; 牙1 keeps the price it was prescribed at
+save_visit({"id": "1", "v": str(v2), "c2": "on", "t2": "on", "n2": "6"})  # edit: 炎1 dropped; 牙1 keeps the price it was prescribed at
 assert "结账 ¥200.00" in card()
 db.execute("DELETE FROM combo WHERE id = 2")  # deleting the combo leaves the bill as it was
 assert "结账 ¥200.00" in card()
 html = patient_page({"id": "1", "v": str(v2), "edit": "1"})
 assert 'name=c2 onchange="combo(this)" data-fill="[]" checked' in html and "已删除" in html  # still in the dialog, ticked
-save_visit({"id": "1", "v": str(v2), "note": "改错字", "c2": "on", "t2": "on", "q2": "6"})  # re-saved as that dialog sends it
+save_visit({"id": "1", "v": str(v2), "note": "改错字", "c2": "on", "t2": "on", "n2": "6"})  # re-saved as that dialog sends it
 assert "结账 ¥200.00" in card() and "含于联合用药" in card()  # ... and the bill stays
-save_visit({"id": "1", "v": str(v2), "t2": "on", "q2": "6"})  # unticked: gone; 布洛芬 now charged by itself (6 × ¥1)
+save_visit({"id": "1", "v": str(v2), "t2": "on", "n2": "6"})  # unticked: gone; 布洛芬 now charged by itself (6 × ¥1)
 assert "结账 ¥6.00" in card() and "含于联合用药" not in card()
 with db:  # a combo switched to 自定价 after it was prescribed: re-saving keeps the way it was prescribed (fee, drugs charged)
     db.execute("INSERT INTO combo(id, name, fee) VALUES(3, '炎2', 10)")
-    db.execute("INSERT INTO combo_drug VALUES(3, 2, 6)")
-save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "q2": "6"})
+    db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(3, 2, 6)")
+save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "n2": "6"})
 assert "结账 ¥16.00" in card()
 db.execute("UPDATE combo SET price = 50 WHERE id = 3")
-save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "q2": "6"})
+save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "n2": "6"})
 assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
 # 新病人 from the home page's search: the typed name is filled in
 from emr.pages.patient import patient_form
@@ -268,6 +268,9 @@ for bad in ({"name": "x", "age": "-1"}, {"name": "x", "age": "200"}, {"name": "x
         raise AssertionError(bad)
     except ValueError:
         pass
+# a 总量 without its own 单位剂量 (from before, or a 联合用药's): in the drug's if that comes out even, else in ones; never another 总量
+from emr.pages.rx import split
+assert split(2.25, 0.75) == (3, 0.75) and split(2, 0.75) == (2, 1) and split(12, None) == (12, 1) and split(0.1, 0.3) == (0.1, 1)
 # a timeline box shows the 诊断, wherever it is in the note
 from emr.pages.patient import preview
 assert preview("主诉：咳嗽3天伴发热\n\n体格检查：咽红，双肺呼吸音清\n\n诊断：上感\n支气管炎") == "上感 支气管炎"

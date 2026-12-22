@@ -2,7 +2,8 @@
 Every page and form is sent over HTTP as the browser would, then again with each field left out, empty or garbage: the answer
 must be a page, a redirect to a page that works, or a 400 that changed nothing. Then every optional column is set to NULL.
 A new page or form must be added to GETS / POSTS below (checked)."""
-import http.client, os, threading, urllib.error, urllib.parse, urllib.request
+import base64, http.client, os, tempfile, threading, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
 
 os.environ["EMR_DB"] = ":memory:"
 from emr import __main__ as app
@@ -11,6 +12,9 @@ from emr.pages import nurse
 
 nurse.notify = lambda vid, title: None  # no real Mac notifications in a test
 app.Handler.log_message = lambda *a: None
+app.LOGIN = Path(tempfile.mkdtemp()) / "login.txt"
+app.LOGIN.write_text("doctor\npw\n")
+AUTH = {"Authorization": "Basic " + base64.b64encode(b"doctor:pw").decode()}
 srv = app.server(0)  # any free port
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_port}"
@@ -23,7 +27,7 @@ with db:
     INSERT INTO drug(id, name, maker, unit, route, price, cost, note, dose, count) VALUES(1, '头孢', '厂', 'g', 1, 10, 5, '说明', 0.75, 3),
         (2, '布洛芬', NULL, '', 0, 1, NULL, NULL, NULL, NULL), (3, '地塞米松', NULL, 'mg', 1, 1, NULL, NULL, NULL, 5);
     INSERT INTO combo(id, name, group_id, price, fee) VALUES(1, '炎1', 1, NULL, 5), (2, '牙1', NULL, 200, 0), (3, '空的', NULL, NULL, 0);
-    INSERT INTO combo_drug VALUES(1, 1, 2), (1, 2, 6), (2, 2, 6);
+    INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(1, 1, 2), (1, 2, 6), (2, 2, 6);
     INSERT INTO visit(id, patient_id, note, site, cause, temp, bp_sys, bp_dia) VALUES(1, 1, '主诉：咳嗽', '皮肤', '感染性', 37, 120, 80);
     INSERT INTO visit(id, patient_id, iv_sent) VALUES(2, 1, datetime('now', 'localtime'));
     INSERT INTO visit(id, patient_id, iv_sent, iv_done) VALUES(3, 1, datetime('now', 'localtime'), datetime('now', 'localtime'));
@@ -42,10 +46,10 @@ GETS = {"/": [{"weeks": "8", "page": "2"}], "/station": [{}], "/p": [{"id": "1",
         "/settings": [{}], "/nurse": [{}], "/nurse/history": [{}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "combos", "rx")],
         "/combo": [{"id": "1"}, {"id": "3"}], "/combos": [{}], "/camera": [{"ok": "1"}], "/photos": [{"v": "1"}], "/img": [{"id": "1"}]}
 VISIT = {"id": "1", "site": "皮肤", "cause": "感染性", "note": "诊断：上感", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
-         "bp_dia": "80", "t1": "on", "n1": "2", "d1": "0.5", "q1": "1", "f1": "1", "m1": "250", "t3": "on", "q3": "5", "b3": "1", "t2": "on", "q2": "6",
+         "bp_dia": "80", "t1": "on", "n1": "2", "d1": "0.5", "f1": "1", "m1": "250", "t3": "on", "n3": "5", "b3": "1", "t2": "on", "n2": "6",
          "c1": "on", "c2": "on", "o10": "on", "p10": "80"}
 DRUG = {"name": "新药", "route": "静脉注射", "maker": "厂", "price": "2", "cost": "1", "unit": "g", "dose": "0.5", "count": "2", "note": "说明"}
-COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5", "t1": "on", "n1": "2", "d1": "0.5", "q1": "1"}
+COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5", "t1": "on", "n1": "2", "d1": "0.5", "t3": "on", "n3": "5", "b3": "1"}
 POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a"}, {"id": "1", "name": "改", "age": "30"}],
          "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "history": "家族史：无"}],
          "/visit": [VISIT, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note": "结账后"}], "/visit/delete": [{"v": "1"}],
@@ -71,7 +75,7 @@ opener = urllib.request.build_opener(NoRedirect)
 
 def ask(path, data=None, ctype="application/x-www-form-urlencoded"):  # -> (status, where to go next, body)
     try:
-        with opener.open(urllib.request.Request(BASE + path, data, {"Content-Type": ctype} if data is not None else {}), timeout=10) as r:
+        with opener.open(urllib.request.Request(BASE + path, data, {**AUTH, **({"Content-Type": ctype} if data is not None else {})}), timeout=10) as r:
             return r.status, None, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("Location"), e.read()

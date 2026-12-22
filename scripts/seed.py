@@ -76,7 +76,7 @@ with db:
     drug_ids = {name: i + 1 for i, (name, *_) in enumerate(DRUGS)}
     for name, lines in COMBOS.items():
         cid = db.execute("INSERT INTO combo(name) VALUES(?)", (name,)).lastrowid
-        db.executemany("INSERT INTO combo_drug VALUES(?,?,?)", [(cid, drug_ids[d], q) for d, q in lines])
+        db.executemany("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(?,?,?)", [(cid, drug_ids[d], q) for d, q in lines])
     disease_ids = [db.execute("INSERT INTO choice(kind, name) VALUES('disease', ?)", (n,)).lastrowid for n in DISEASES]
     surgery_ids = [db.execute("INSERT INTO choice(kind, name) VALUES('surgery', ?)", (n,)).lastrowid for n in SURGERIES]
     pids = []

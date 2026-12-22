@@ -3,7 +3,7 @@ from ..db import ROUTES, change, db, one
 from ..ui import dose, esc, num, options, page
 from .rx import drug_row
 
-AMOUNT_HINT = "<small>开处方时：单位数 × 单位剂量 = 总量，如 3 × 0.75g = 2.25g（勾选时单位数填入默认单位数）；也可以直接填总量</small>"
+AMOUNT_HINT = "<small>开处方时：单位数 × 单位剂量 = 总量，如 3 × 0.75g = 2.25g；两个数都可以在处方里修改（没有填单位剂量的按 1 计）</small>"
 
 
 def new_drug_dialog():

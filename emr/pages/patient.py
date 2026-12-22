@@ -247,22 +247,11 @@ def prescription(f, vid):
             combos.append((cid, name, fee if price is None else price))
             if price is not None:
                 covered.update((d, cid) for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
-    drugs = ticked_drugs(f)
-    fluids = {d["id"]: (d["fluid"], d["ml"]) for d in drugs if d["iv"]}  # the ticked IV drugs
-
-    def bottle(did):  # the IV drug whose bottle this one goes in (b<id>, 同瓶), followed to the first; itself if none
-        path = [did]
-        while f"b{did}" in f and int(f[f"b{did}"]) in fluids:  # only into a ticked IV drug
-            did = int(f[f"b{did}"])
-            if did in path:  # round in a circle: the same first drug for all of them, the lowest id
-                return min(path[path.index(did):])
-            path.append(did)
-        return did
+    drugs = {d["id"]: d for d in ticked_drugs(f)}
     lines = []
-    for d in drugs:
-        did = d["id"]
-        b = bottle(did) if d["iv"] else did
-        lines.append((did, d["qty"], d["price"], d["unit"], d["per"], *fluids.get(b, (None, None)), covered.get(did, 0), b if b != did else None))  # b's fluid
+    for did, d in drugs.items():
+        head = drugs[d["bottle"] or did]  # its bottle's first drug has the fluid
+        lines.append((did, d["qty"], d["price"], d["unit"], d["per"], head["fluid"], head["ml"], covered.get(did, 0), d["bottle"]))
     ops = []
     for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
         if f"o{sid}" in f:  # ticked; the doctor sets the price
