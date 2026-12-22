@@ -79,6 +79,10 @@ for table, column, decl in [
         ("patient", "no_allergy", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 药物过敏 无; likewise
         ("patient", "history", "TEXT"),                        # 家族史 / 手术或者外伤史 (free text); NULL = nothing written
         ("drug", "presets", "TEXT"),                           # 常用剂量 in its unit, e.g. "1 2 5"; the first is the default
+        ("drug", "spec", "REAL"), ("drug", "spec_unit", "TEXT"),  # 规格: what one unit holds, e.g. 0.75 g (per 支); NULL = none
+        # a prescription line's own copy of the unit and 规格 it was written in, so editing the drug later doesn't change
+        # what an old 病史 says (filled in below for lines from before; NULL spec = none)
+        ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
@@ -86,6 +90,9 @@ for table, column, decl in [
         *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia", "glucose"))]:  # vital signs, see VITALS; NULL = 未测量
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        if (table, column) == ("rx", "unit"):  # once, on upgrade: old lines keep the unit their drug has today
+            with db:
+                db.execute("UPDATE rx SET unit = (SELECT unit FROM drug WHERE drug.id = rx.drug_id)")
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
     db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
         WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")

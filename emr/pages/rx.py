@@ -4,7 +4,7 @@ Form fields per drug: t<id> ticked, q<id> quantity, f<id> / m<id> IV fluid and m
 import json, re
 
 from ..db import FLUID_ML, FLUIDS, ROUTES, combo_total, db
-from ..ui import esc, num, options, search_box
+from ..ui import dose, esc, num, options, search_box
 
 
 def row(i, tick, chosen, *cells):  # rows not ticked stay hidden until the search box finds them
@@ -32,6 +32,7 @@ def adder(prefix, route, fluids):
     return (f'<div class=adddrug hidden data-prefix={prefix} data-fluids={int(fluids)}>'
             f'<button type=button class=addnew onclick="this.nextElementSibling.showModal()">这个药品不存在，点击添加「<b></b>」</button>'
             f'<dialog><h3>新增药品「<b></b>」</h3><div class="grid2 optional"><input class=dunit placeholder="单位：g / mg / 粒 / 片 / 支">'
+            f'<input class=dspec type=number step=any min=0 placeholder="规格：每单位含量，如 0.75"><input class=dspecunit list=specunits placeholder="规格单位：g / mg / ml">'
             f'<input class=dpresets pattern="[0-9.\\s,，、\\/]*" title="大于 0 的数，用空格分开" placeholder="常用剂量，如：1 2 5（第一个为默认）"></div>'
             f'<p>这是什么种类的药？点击即添加 <small>厂商、单价等可以以后在药品页补充</small></p><div class=pay>{kinds}</div><button type=button class=gray onclick="this.closest(\'dialog\').close()">取消</button></dialog></div>')
 
@@ -43,9 +44,10 @@ def presets(text):  # 常用剂量 "1 2 5" (spaces, commas or 、 between) -> [1
     return qs
 
 
-def drug_row(i, name, maker, unit, route, chosen, fluids, common=None):
+def drug_row(i, name, maker, unit, route, chosen, fluids, common=None, spec=None, spec_unit=None):
     """One drug in a picker; chosen: (qty, fluid, ml) if ticked, else None. common: its 常用剂量 ("1 2 5"), shown as buttons
-    next to the quantity box (preset() in app.js); ticking the row fills in the first (tick())."""
+    next to the quantity box (preset() in app.js); ticking the row fills in the first (tick()). spec: its 规格, shown after the
+    box (× 0.75g), since the quantity counts units."""
     qty, fl, ml = chosen or (None, None, None)
     chips = "".join(f'<button type=button class=chip data-qty="{num(q)}" onclick="preset(this)">{num(q)}{esc(unit)}</button>'
                     for q in presets(common))
@@ -53,7 +55,8 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, common=None):
             f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
         if route == 1 and fluids else ""
     return row(i, f"t{i}", chosen is not None, esc(name), esc(maker or ""),
-               amount(f"q{i}", qty, unit, chosen is not None, positive=True) + chips, fluid)
+               amount(f"q{i}", qty, unit, chosen is not None, positive=True) + (f" <small>× {num(spec)}{esc(spec_unit or '')}</small>" if spec else "")
+               + chips, fluid)
 
 
 def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  # never changed in here, so the shared {} is safe
@@ -63,10 +66,11 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  
     prescribed at, even if the combo was emptied or deleted since (so saving again keeps them; untick to remove).
     fluids=False: no IV fluid choice (联合用药 leave it to prescribing time)."""
     rows = ["", "", ""]  # by drug route: 口服, 静脉注射, 外用
-    for i, n, m, u, route, deleted, common in db.execute("SELECT id, name, maker, unit, route, deleted, presets FROM drug ORDER BY name"):
+    for i, n, m, u, route, deleted, common, spec, su in db.execute(
+            "SELECT id, name, maker, unit, route, deleted, presets, spec, spec_unit FROM drug ORDER BY name"):
         if deleted and i not in chosen:
             continue
-        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, common)
+        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, common, spec, su)
     if combos:
         current = db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall()
         for cid, (name, price) in chosen_combos.items():  # deleted since it was prescribed: no drugs to fill in, but still on the bill
@@ -74,14 +78,14 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  
                 rows[1] = (f'<tr data-id=c{cid} class=combo><td><input type=checkbox class=tick name=c{cid} onchange="combo(this)" data-fill="[]" '
                            f'checked><td colspan=4><b>{esc(name)}</b> <small>联合用药 ¥{price:.2f}（已删除，取消勾选即从处方移除）</small>') + rows[1]
         for cid, name, price, fee in current:
-            lines = db.execute("""SELECT d.id, d.name, d.unit, d.route, d.price, c.qty FROM combo_drug c
+            lines = db.execute("""SELECT d.id, d.name, d.unit, d.route, d.spec, d.spec_unit, d.price, c.qty FROM combo_drug c
                 JOIN drug d ON d.id = c.drug_id WHERE c.combo_id=? AND NOT d.deleted ORDER BY d.route = 1 DESC, d.name""", (cid,)).fetchall()
             if not lines and cid not in chosen_combos:
                 continue
             routes = {r for _, _, _, r, *_ in lines}
             where = 1 if 1 in routes else 0 if 0 in routes else 2  # a combo with any IV drug is listed with the IV drugs
             fill = esc(json.dumps([[i, q] for i, *_, q in lines]))
-            text = "<br>".join(f"{esc(n)} {num(q)}{esc(u)}" for _, n, u, _, _, q in lines)
+            text = "<br>".join(f"{esc(n)} {dose(q, u, sp, su)}" for _, n, u, _, sp, su, _, q in lines)
             on = cid in chosen_combos
             total = chosen_combos[cid][1] if on else combo_total(price, fee, sum(p * q for *_, p, q in lines))  # on: as prescribed
             rows[where] = (f'<tr data-id=c{cid} class=combo{"" if on else " hidden"}><td><input type=checkbox class=tick name=c{cid} '

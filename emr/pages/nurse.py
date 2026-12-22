@@ -3,7 +3,7 @@ Both actions show a notification on the doctor's Mac."""
 import subprocess, sys
 
 from ..db import FLUIDS, db
-from ..ui import esc, num, page
+from ..ui import dose, esc, page
 
 
 def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patient id, name, minutes waited)
@@ -13,10 +13,10 @@ def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patie
 
 
 def iv_lines(vid):  # the IV drugs of a visit, one per line; fluid only if the doctor chose one (默认 = the nurse decides)
-    lines = db.execute("""SELECT d.name, rx.qty, d.unit, rx.fluid, rx.fluid_ml FROM rx JOIN drug d ON d.id = rx.drug_id
-        WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.id""", (vid,))
-    return "<br>".join(f"{esc(n)} {num(qt)}{esc(u)}" + (f" + {FLUIDS[fl]}" if fl is not None else "") + (f" {ml}ml" if ml else "")
-                       for n, qt, u, fl, ml in lines)
+    lines = db.execute("""SELECT d.name, rx.qty, COALESCE(rx.unit, d.unit), rx.spec, rx.spec_unit, rx.fluid, rx.fluid_ml
+        FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.id""", (vid,))
+    return "<br>".join(f"{esc(n)} {dose(qt, u, sp, su)}" + (f" + {FLUIDS[fl]}" if fl is not None else "") + (f" {ml}ml" if ml else "")
+                       for n, qt, u, sp, su, fl, ml in lines)
 
 
 def nurse_page(q):

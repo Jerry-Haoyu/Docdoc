@@ -22,19 +22,25 @@ function missing(add, q, ids) {
 async function newDrug(button) {  // its 种类 picked: make the drug (name only), then add it to its picker, ticked
   const add = button.closest('.adddrug'), input = add.parentNode.querySelector('.search');
   const unit = add.querySelector('.dunit'), common = add.querySelector('.dpresets');
-  if (!common.reportValidity()) return;
+  const spec = add.querySelector('.dspec'), specUnit = add.querySelector('.dspecunit');
+  if (!common.reportValidity() || !spec.reportValidity()) return;
+  if (spec.value && !specUnit.value.trim()) {  // a 规格 needs its unit
+    specUnit.setCustomValidity('请写上规格的单位，如 g'); specUnit.reportValidity(); specUnit.setCustomValidity('');
+    return;
+  }
   button.disabled = true;  // one click, one drug
   try {
     const r = await fetch('/drug', {method: 'POST', body: new URLSearchParams(
-      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), presets: common.value})});
-    if (!r.ok) throw r.status === 400 ? '常用剂量要是大于 0 的数，用空格分开（最多 8 个）' : r.status;
+      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), presets: common.value,
+       ...(spec.value && {spec: spec.value, spec_unit: specUnit.value.trim()})})});
+    if (!r.ok) throw r.status === 400 ? '请检查规格和常用剂量（大于 0 的数，常用剂量用空格分开，最多 8 个）' : r.status;
     const tbody = document.getElementById(add.dataset.prefix + ['oral', 'iv', 'ext'][button.value]);
     tbody.insertAdjacentHTML('afterbegin', await r.text());  // the answer is the new row (drug.drug_row_page)
     const row = tbody.firstElementChild;
     if (tbody.all) tbody.all.unshift(row);
     button.closest('dialog').close();
     add.hidden = true;
-    unit.value = common.value = '';
+    unit.value = common.value = spec.value = specUnit.value = '';
     row.querySelector('.qty').focus();
   } catch (e) {
     alert('添加失败：' + e);

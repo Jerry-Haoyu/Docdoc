@@ -30,6 +30,11 @@ def num(x):
     return f"{x:g}"
 
 
+def dose(qty, unit, spec=None, spec_unit=None):  # 3支, or with a 规格: 3支 × 0.75g = 2.25g
+    text = f"{num(qty)}{esc(unit or '')}"
+    return text + (f" × {num(spec)}{esc(spec_unit or '')} = {num(qty * spec)}{esc(spec_unit or '')}" if spec else "")
+
+
 def options(items, selected=None):  # items: [(value, label)]
     return "".join(f'<option value="{v}"{" selected" if v == selected else ""}>{esc(str(l))}</option>' for v, l in items)
 

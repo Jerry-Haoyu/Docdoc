@@ -19,11 +19,23 @@ assert lines() == [(1, 2, 10, 0, 250)]  # 布洛芬 has a quantity but no tick: 
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # price changes after prescribing
 save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "改", "t1": "on", "q1": "3", "f1": "1", "m1": "500", "t2": "on", "q2": "12", "p10": "80"})  # edit: o1 unticked = surgery removed
 assert db.execute("SELECT site, cause, note FROM visit").fetchone() == ("皮肤", "", "改")
-assert lines() == [(1, 3, 10, 1, 500), (2, 12, 1, None, None)]  # 头孢 keeps the price it was prescribed at
+assert lines() == [(1, 3, 99, 1, 500), (2, 12, 1, None, None)]  # not paid yet: today's price
 assert db.execute("SELECT COUNT(*) FROM op").fetchone() == (0,)
 save_visit({"id": "1", "v": "1", "t1": "on", "q1": "3", "t2": "on", "q2": "12"})  # IV fluid left on 默认
-assert lines() == [(1, 3, 10, None, None), (2, 12, 1, None, None)]
+assert lines() == [(1, 3, 99, None, None), (2, 12, 1, None, None)]
+# the bill follows the drug's price until paid (a price set after prescribing, e.g. for a drug quick-added at ¥0, counts) ...
+from emr.pages.patient import visit_card
+card1 = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id = 1").fetchone())
+db.execute("UPDATE drug SET price = 20 WHERE id = 1")  # changed again, 病史 not saved again
+assert "现金结账 ¥72.00" in card1()  # 头孢 3 × ¥20 + 布洛芬 12 × ¥1
 pay({"v": "1", "method": "0"})
+# ... and paying freezes what was charged
+assert lines() == [(1, 3, 20, None, None), (2, 12, 1, None, None)]
+db.execute("UPDATE drug SET price = 500 WHERE id = 1")
+assert "已结账（现金）¥72.00" in card1()
+pay({"v": "1", "method": "1"})  # paying twice changes nothing
+assert "已结账（现金）¥72.00" in card1()
+db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # back to what the checks below expect
 save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "结账后"})  # paid: text changes, 处方 stays
 assert db.execute("SELECT note FROM visit").fetchone() == ("结账后",) and len(lines()) == 2
 for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "1", "t2": "on"}, {"id": "1", "t1": "on", "q1": "1", "f1": "9", "m1": "250"}):
@@ -33,6 +45,25 @@ for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "
     except (KeyError, ValueError):
         pass
 assert db.execute("SELECT COUNT(*) FROM visit").fetchone() == (1,)  # failed saves left nothing behind
+# 规格: the quantity counts units (支), shown with what they hold; a line keeps the unit / 规格 it was written in
+from emr.pages.drug import save_drug
+save_drug({"name": "头孢呋辛", "route": "静脉注射", "unit": "支", "spec": "0.75", "spec_unit": "g", "price": "8"})
+cef = db.execute("SELECT id FROM drug WHERE name = '头孢呋辛'").fetchone()[0]
+v4 = int(save_visit({"id": "1", f"t{cef}": "on", f"q{cef}": "3"}).split("v=")[1])
+card4 = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (v4,)).fetchone())
+assert "<td>3支 × 0.75g = 2.25g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per 支: 3 × ¥8
+save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "瓶", "spec": "1.5", "spec_unit": "g", "price": "8"})
+assert "<td>3支 × 0.75g = 2.25g<td>" in card4()  # the drug changed; this 病史 still says what was prescribed
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"q{cef}": "2"})  # even when edited again
+assert "<td>2支 × 0.75g = 1.5g<td>" in card4()
+assert "头孢呋辛 2支 × 0.75g = 1.5g" in __import__("emr.pages.nurse", fromlist=["iv_lines"]).iv_lines(v4)
+for bad in ({"spec": "0.75"}, {"spec": "0", "spec_unit": "g"}, {"spec": "-1", "spec_unit": "g"}):
+    try:
+        save_drug({"name": "z", "route": "口服", **bad})  # no 规格 unit / not above 0
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v4,))  # out of the way of the checks below
 # vital signs: empty = 未测量; out of range or half a blood pressure refused
 from emr.pages.patient import patient_page, vitals_text
 vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
@@ -152,13 +183,14 @@ assert f'name=id value={pic}>' in html and "删除后无法恢复" in html
 assert photo.delete_photo({"id": str(pic)}) == "/photos?v=1"
 assert db.execute("SELECT COUNT(*) FROM photo").fetchone() == (0,) and "暂无图片" in photo.photos({"v": "1"})
 # deleting a patient hides them, records kept
+before = db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone()
 delete_patient({"id": "1"})
 try:
     patient_page({"id": "1"})
     raise AssertionError("deleted patient shown")
 except KeyError:
     pass
-assert db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone() == (4,)  # deleted ones included
+assert db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone() == before  # every 病史 still there
 # new patient: an age instead of a birthday is kept as the birth year
 add_patient({"name": "张三", "age": "40"})
 assert db.execute("SELECT dob FROM patient WHERE name = '张三'").fetchone() == (str(date.today().year - 40),)
