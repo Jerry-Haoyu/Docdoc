@@ -54,6 +54,10 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - **Backups:** `~/小诊所数据/backups/clinic-<date>.db`, one per day (on start, then checked hourly), the last 60 kept.
   Each is a complete database: to restore, stop the server and copy one over `clinic.db`.
   `EMR_BACKUPS=/Volumes/<USB drive>/小诊所备份` puts them on another disk instead.
+- **Deleted patients and 病史** are hidden, not erased: they stay in `clinic.db` (`deleted = 1` in `patient` / `visit`;
+  set it back to 0 to bring one back).
+- **Cloud copy:** `EMR_CLOUD=<Google Drive or 百度网盘 sync folder>` also keeps ONE `clinic.db` there, replaced by each
+  day's backup, readable on any computer. Never put the live `clinic.db` (`EMR_DB`) in a sync folder.
 - **Leaves the clinic:** only the address typed for a new patient, sent to OpenStreetMap to draw its map (and to Apple
   if you click 在 Apple 地图中打开). Names and records never leave this Mac.
 - **Off this Mac:** the backups are on the same disk as the data. Turn on Time Machine with an external drive

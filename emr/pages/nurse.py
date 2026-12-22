@@ -9,7 +9,7 @@ from ..ui import esc, num, page
 def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patient id, name, minutes waited)
     return db.execute("""SELECT v.id, p.id, p.name, CAST((julianday('now', 'localtime') - julianday(v.iv_sent)) * 1440 AS INT)
         FROM visit v JOIN patient p ON p.id = v.patient_id
-        WHERE v.iv_sent IS NOT NULL AND v.iv_done IS NULL AND v.paid IS NULL ORDER BY v.iv_sent""").fetchall()
+        WHERE v.iv_sent IS NOT NULL AND v.iv_done IS NULL AND v.paid IS NULL AND NOT v.deleted AND NOT p.deleted ORDER BY v.iv_sent""").fetchall()
 
 
 def iv_lines(vid):  # the IV drugs of a visit, one per line; fluid only if the doctor chose one (默认 = the nurse decides)
@@ -28,7 +28,7 @@ def nurse_page(q):
 
 def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
     rows = db.execute("""SELECT v.id, p.name, v.iv_done, v.paid FROM visit v JOIN patient p ON p.id = v.patient_id
-        WHERE v.iv_done IS NOT NULL ORDER BY v.iv_done DESC LIMIT 15""")
+        WHERE v.iv_done IS NOT NULL AND NOT v.deleted ORDER BY v.iv_done DESC LIMIT 15""")
     cards = "".join(f'''<div class=card><div class=head><span><b>{esc(name)}</b> <small>{done[5:16]} 开始输液</small></span>
         {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><small>{iv_lines(vid)}</small></div>'''
                     for vid, name, done, paid in rows)

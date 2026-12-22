@@ -1,14 +1,31 @@
 """联合用药: named sets of drugs (e.g. 炎1), prescribed with one tick in the 病史 dialog.
-The portal's 新增联合模式 dialog adds one; clicking one in the portal's search opens /combo?id= to edit or delete it."""
-from ..db import db
-from ..ui import esc, page
+Each is in a group (设置 → 联合用药分类; 炎🔥 and 牙🦷 to start) and priced one of two ways, chosen in its form:
+药价合计 + 操作费 (fee), or a 自定价 (price) that covers its drugs. /combos lists them by group; the 新增联合模式 dialog
+adds one; /combo?id= edits or deletes it."""
+from ..db import combo_total, db
+from ..ui import esc, num, options, page
 from .rx import drug_pickers, ticked_drugs
 
 
-def combo_form(cid=None, name="", chosen=None):
+def combos():  # every combo: (id, name, its drugs, price, how it is priced, group id)
+    rows = db.execute("""SELECT c.id, c.name, group_concat(d.name, '、'), SUM(d.price * cd.qty), c.price, c.fee, c.group_id FROM combo c
+        JOIN combo_drug cd ON cd.combo_id = c.id JOIN drug d ON d.id = cd.drug_id GROUP BY c.id ORDER BY c.name""")
+    return [(i, n, ds, combo_total(p, fee, drugs), "自定价" if p is not None else f"含操作费 ¥{fee:.2f}" if fee else "", g)
+            for i, n, ds, drugs, p, fee, g in rows]
+
+
+def combo_form(cid=None, name="", chosen=None, group=None, price=None, fee=0):
     delete = '''<button class=red formaction=/combo/delete formnovalidate onclick="return confirm('确定删除该联合用药？')">删除</button>'''
+    groups = db.execute("SELECT id, name FROM choice WHERE kind = 'combo_group' AND (NOT deleted OR id = ?) ORDER BY id", (group,))
+    custom = price is not None
+    # typing in a price box picks its mode
     return f'''<form method=post action=/combo onkeydown="return event.key != 'Enter' || event.isComposing">
-{f"<input type=hidden name=id value={cid}>" if cid else ""}<input class=search name=name required placeholder="名称，如：炎1" value="{esc(name)}">
+{f"<input type=hidden name=id value={cid}>" if cid else ""}<div class=pricing><input class=search name=name required placeholder="名称，如：炎1" value="{esc(name)}">
+<select name=group><option value="">未分类</option>{options(groups, group)}</select></div>
+<div class=pricing><b>价格：</b><label><input type=radio name=mode value=sum{"" if custom else " checked"}> 药价合计 + 操作费
+  <input class=qty name=fee type=number step=any min=0 placeholder="元" value="{num(fee) if fee else ""}" oninput="this.form.mode.value = 'sum'"></label>
+<label><input type=radio name=mode value=custom{" checked" if custom else ""}> 自定价
+  <input class=qty name=price type=number step=any min=0 placeholder="元" value="{num(price) if custom else ""}" oninput="this.form.mode.value = 'custom'"></label></div>
 <div class=pick>{drug_pickers(f"c{cid or 'new'}", chosen or {}, fluids=False)}</div>
 <button class=big>{"保存" if cid else "添加"}</button> {delete if cid else ""}</form>'''
 
@@ -18,32 +35,51 @@ def new_combo_dialog():
 <button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>{combo_form()}</dialog>'''
 
 
+def combos_page(q):  # GET /combos: one card per group; combos in no group (or a deleted one) under 未分类
+    groups = db.execute("SELECT id, name FROM choice WHERE kind = 'combo_group' AND NOT deleted ORDER BY id").fetchall()
+    rows, shown = {}, {g for g, _ in groups}
+    for i, n, ds, total, how, g in combos():
+        g = g if g in shown else None
+        rows[g] = rows.get(g, "") + f'<tr><td><a class=row href="/combo?id={i}">{esc(n)}</a><td><small>{esc(ds)}</small><td>¥{total:.2f} <small>{how}</small>'
+    cards = "".join(f'<div class=card><h3>{esc(title)}</h3><table>{rows.get(g) or "<tr><td><small>暂无</small>"}</table></div>'
+                    for g, title in groups + [(None, "未分类")] if g is not None or None in rows)
+    return page(f'''<a href="/">← 首页</a><div class=head><h2>💊💊 联合用药</h2>
+        <button onclick="document.getElementById('newcombo').showModal()">+ 新增联合模式</button></div>{cards}{new_combo_dialog()}''')
+
+
 def combo_page(q):  # GET /combo?id=
     cid = int(q["id"])
-    row = db.execute("SELECT name FROM combo WHERE id=?", (cid,)).fetchone()
+    row = db.execute("SELECT name, group_id, price, fee FROM combo WHERE id=?", (cid,)).fetchone()
     if not row:
         raise KeyError(cid)
     chosen = {d: (qt, None, None) for d, qt in db.execute("SELECT drug_id, qty FROM combo_drug WHERE combo_id=?", (cid,))}
-    return page(f'<a href="/">← 首页</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen)}</div>')
+    return page(f'<a href="/combos">← 联合用药</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen, *row[1:])}</div>')
 
 
 def save_combo(f):  # POST /combo: new (no id) or changed
     lines = [(did, qty) for did, _, qty, _, _ in ticked_drugs(f)]
     if not lines:
         raise ValueError("联合用药至少要有一种药")
+    group = int(f["group"]) if f.get("group") else None
+    if group is not None and not db.execute("SELECT 1 FROM choice WHERE id=? AND kind = 'combo_group'", (group,)).fetchone():
+        raise ValueError("no such group")
+    price, fee = (float(f["price"]), 0) if f.get("mode") == "custom" else (None, float(f.get("fee", 0)))  # KeyError: 自定价 left empty
+    if not all(0 <= x < 1e6 for x in (price or 0, fee)):
+        raise ValueError("bad price")
+    vals = (f["name"], group, price, fee)
     with db:
         if "id" in f:
             cid = int(f["id"])
-            if not db.execute("UPDATE combo SET name=? WHERE id=?", (f["name"], cid)).rowcount:
+            if not db.execute("UPDATE combo SET name=?, group_id=?, price=?, fee=? WHERE id=?", (*vals, cid)).rowcount:
                 raise KeyError(cid)
             db.execute("DELETE FROM combo_drug WHERE combo_id=?", (cid,))
         else:
-            cid = db.execute("INSERT INTO combo(name) VALUES(?)", (f["name"],)).lastrowid
+            cid = db.execute("INSERT INTO combo(name, group_id, price, fee) VALUES(?,?,?,?)", vals).lastrowid
         db.executemany("INSERT INTO combo_drug VALUES(?,?,?)", [(cid, *x) for x in lines])
-    return "/"
+    return "/combos"
 
 
 def delete_combo(f):  # POST /combo/delete: prescriptions made with it are copies, so nothing else changes
     with db:
         db.execute("DELETE FROM combo WHERE id=?", (int(f["id"]),))
-    return "/"
+    return "/combos"

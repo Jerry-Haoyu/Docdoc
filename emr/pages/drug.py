@@ -1,4 +1,4 @@
-"""Drugs: the 新增药品 dialog (opened from the portal), the edit page, and delete."""
+"""Drugs: the 新增药品 dialog (opened from the portal), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, db
 from ..ui import esc, num, options, page
 
@@ -13,6 +13,16 @@ def new_drug_dialog():  # 种类 and 名字 are required; the gray boxes are opt
   <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit placeholder="单位：g / mg / 粒 / 片 / 支"></div>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''
+
+
+def drugs_page(q):  # GET /drugs: every drug, one card per 种类
+    rows = [""] * len(ROUTES)
+    for i, n, m, u, route, price in db.execute("SELECT id, name, maker, unit, route, price FROM drug WHERE NOT deleted ORDER BY name"):
+        rows[route] += f'<tr><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>¥{price:.2f}{"/" + esc(u) if u else ""}'
+    cards = "".join(f'<div class=card><h3>{r} <small>{rows[k].count("<tr>")} 种</small></h3>'
+                    f'<table>{rows[k] or "<tr><td><small>暂无</small>"}</table></div>' for k, r in enumerate(ROUTES))
+    return page(f'''<a href="/">← 首页</a><div class=head><h2>💊 药品</h2>
+        <button onclick="document.getElementById('newdrug').showModal()">+ 新增药品</button></div>{cards}{new_drug_dialog()}''')
 
 
 def drug_page(q):  # edit one drug

@@ -33,9 +33,10 @@ CREATE TABLE IF NOT EXISTS drug(
     note TEXT,
     deleted INTEGER NOT NULL DEFAULT 0);  -- deleted drugs are hidden but kept, so old prescriptions still name them
 CREATE TABLE IF NOT EXISTS choice(      -- the lists edited on the settings page
-    id INTEGER PRIMARY KEY, kind TEXT NOT NULL,  -- 'disease' (基础疾病) or 'surgery' (简单普通外科手术)
+    id INTEGER PRIMARY KEY, kind TEXT NOT NULL,  -- 'disease' (基础疾病), 'allergy' (药物过敏), 'surgery' (简单普通外科手术),
+                                                  -- 'combo_group' (联合用药分类)
     name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS patient_disease(
+CREATE TABLE IF NOT EXISTS patient_disease(  -- a patient's 基础疾病 and 药物过敏 (choices of kind 'disease' / 'allergy')
     patient_id INTEGER NOT NULL REFERENCES patient, choice_id INTEGER NOT NULL REFERENCES choice,
     PRIMARY KEY (patient_id, choice_id));
 CREATE TABLE IF NOT EXISTS visit(       -- one 病史; its state is implied by which timestamps are set (see state())
@@ -60,12 +61,35 @@ CREATE TABLE IF NOT EXISTS combo_drug(  -- one drug of a combo, with the quantit
 CREATE TABLE IF NOT EXISTS op(          -- one surgery in a visit, priced by the doctor
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, choice_id INTEGER NOT NULL REFERENCES choice,
     price REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS visit_combo(  -- a 联合用药 ticked in a visit, and what it adds to the bill: copied when prescribed,
+    visit_id INTEGER NOT NULL REFERENCES visit,  -- so editing or deleting the combo later changes no bill
+    combo_id INTEGER NOT NULL,              -- no REFERENCES combo: deleting a combo keeps old bills
+    name TEXT NOT NULL, price REAL NOT NULL,  -- 操作费 (药价合计 mode), or the 自定价, which covers its drugs (rx.covered)
+    PRIMARY KEY (visit_id, combo_id));
 """)
+# Columns added since the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it is, so a database made
+# before gets each missing column here; old rows take the default, which means what they meant before.
+for table, column, decl in [
+        ("patient", "deleted", "INTEGER NOT NULL DEFAULT 0"),  # deleted patients are hidden but kept, records and all
+        ("visit", "deleted", "INTEGER NOT NULL DEFAULT 0"),    # a deleted 病史 likewise: hidden everywhere, kept
+        ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
+        ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
+        ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
+        ("rx", "covered", "INTEGER NOT NULL DEFAULT 0")]:      # 1 = paid for by a 自定价 联合用药 (visit_combo), not by itself
+    if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
+        db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
+    db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
+        WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")
 
 
 def setting(key):  # "" if never set
     row = db.execute("SELECT value FROM setting WHERE key=?", (key,)).fetchone()
     return row[0] if row else ""
+
+
+def combo_total(price, fee, drugs):  # what a 联合用药 costs: its 自定价, or its drugs' prices added up + 操作费
+    return price if price is not None else (drugs or 0) + fee
 
 
 def state(iv_sent, iv_done, paid):  # index into STATES
@@ -75,6 +99,6 @@ def state(iv_sent, iv_done, paid):  # index into STATES
 def history_matrix(pid):
     """For ML: rows = all drugs (by id), columns = this patient's visits (oldest first); 1 = prescribed."""
     drugs = [d for d, in db.execute("SELECT id FROM drug ORDER BY id")]
-    visits = [v for v, in db.execute("SELECT id FROM visit WHERE patient_id=? ORDER BY created", (pid,))]
-    given = set(db.execute("SELECT drug_id, visit_id FROM rx JOIN visit ON visit.id = visit_id WHERE patient_id=?", (pid,)))
+    visits = [v for v, in db.execute("SELECT id FROM visit WHERE patient_id=? AND NOT deleted ORDER BY created", (pid,))]
+    given = set(db.execute("SELECT drug_id, visit_id FROM rx JOIN visit ON visit.id = visit_id WHERE patient_id=? AND NOT deleted", (pid,)))
     return [[int((d, v) in given) for v in visits] for d in drugs]

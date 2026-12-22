@@ -10,7 +10,7 @@ def camera_page(q):  # GET /camera, on the doctor's phone. Only #live updates it
     # so switching records on the laptop shows up here within 2 s without disturbing a photo being taken.
     done = '<div class="card green" style="color:#fff">✓ 已上传</div>' if "ok" in q else ""
     row = db.execute("""SELECT p.name, v.created, (SELECT COUNT(*) FROM photo WHERE visit_id = v.id)
-        FROM visit v JOIN patient p ON p.id = v.patient_id WHERE v.id=?""", (open_visit,)).fetchone()
+        FROM visit v JOIN patient p ON p.id = v.patient_id WHERE v.id=? AND NOT v.deleted AND NOT p.deleted""", (open_visit,)).fetchone()
     target = f'''<div class=card>上传到：<b>{esc(row[0])}</b> 的病史 {row[1][:16]}<br><small>已有 {row[2]} 张图片</small></div>
         <input type=hidden name=v value={open_visit}>''' if row else "<div class=card>请先在电脑上打开一个病史</div>"
     # after an upload, drop ?ok from the address, so the next update clears the ✓

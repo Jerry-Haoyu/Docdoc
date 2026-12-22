@@ -13,7 +13,7 @@ from .db import db
 
 COMBO_DRUGS = "(SELECT group_concat(d.name, ' ') FROM combo_drug JOIN drug d ON d.id = drug_id WHERE combo_id = combo.id)"
 SOURCES = {  # what each search box searches: (id, text, text) rows
-    "patients": "SELECT id, name, phone FROM patient",
+    "patients": "SELECT id, name, phone FROM patient WHERE NOT deleted",
     "drugs": "SELECT id, name, maker FROM drug WHERE NOT deleted",
     "surgeries": "SELECT id, name, NULL FROM choice WHERE kind = 'surgery' AND NOT deleted",
     "combos": f"SELECT id, name, {COMBO_DRUGS} FROM combo",

@@ -1,9 +1,9 @@
 """Settings page: the clinic's address (new patients' addresses are looked up near it), and the fixed lists the doctor
-picks from (基础疾病, 简单普通外科手术)."""
+picks from (基础疾病, 药物过敏, 简单普通外科手术, 联合用药分类)."""
 from ..db import db, setting
 from ..ui import esc, map_box, page
 
-KINDS = {"disease": "基础疾病", "surgery": "简单普通外科手术"}
+KINDS = {"disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类"}
 
 
 def settings_page(q):

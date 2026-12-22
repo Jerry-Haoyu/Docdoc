@@ -3,7 +3,7 @@ and an amount, and the code that reads the ticked rows back from the form.
 Form fields per drug: t<id> ticked, q<id> quantity, f<id> / m<id> IV fluid and ml (left out = 默认: the nurse decides). tick() / typed() / combo() are in app.js."""
 import json
 
-from ..db import FLUID_ML, FLUIDS, db
+from ..db import FLUID_ML, FLUIDS, combo_total, db
 from ..ui import esc, num, options, search_box
 
 
@@ -21,9 +21,10 @@ def picker(tbody, kind, rows, label):
     return f'<div>{search_box(kind, tbody, label, drop=True)}<div class=scroll><table><tbody id={tbody}>{rows}</tbody></table></div></div>'
 
 
-def drug_pickers(prefix, chosen, combos=False, fluids=True):
+def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos=()):
     """The 静脉注射 / 口服 / 外用 pickers. chosen: {drug id: (qty, fluid, ml)} already ticked (shown even if the drug was deleted since).
-    combos=True: 联合用药 are listed too, as a block above the drugs; ticking one ticks all its drugs (in whichever picker they are).
+    combos=True: 联合用药 are listed too, as a block above the drugs; ticking one (form field c<id>) ticks all its drugs (in whichever
+    picker they are). chosen_combos: ids of those already ticked.
     fluids=False: no IV fluid choice (联合用药 leave it to prescribing time)."""
     rows = ["", "", ""]  # by drug route: 口服, 静脉注射, 外用
     for i, n, m, u, route, deleted in db.execute("SELECT id, name, maker, unit, route, deleted FROM drug ORDER BY name"):
@@ -35,7 +36,7 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True):
             if route == 1 and fluids else ""
         rows[route] += row(i, f"t{i}", i in chosen, esc(n), esc(m or ""), amount(f"q{i}", qty, u, i in chosen, "0.001"), fluid)
     if combos:
-        for cid, name in db.execute("SELECT id, name FROM combo ORDER BY name DESC").fetchall():
+        for cid, name, price, fee in db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall():
             lines = db.execute("""SELECT d.id, d.name, d.unit, d.route, d.price, c.qty FROM combo_drug c
                 JOIN drug d ON d.id = c.drug_id WHERE c.combo_id=? AND NOT d.deleted ORDER BY d.route = 1 DESC, d.name""", (cid,)).fetchall()
             if not lines:
@@ -44,9 +45,11 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True):
             where = 1 if 1 in routes else 0 if 0 in routes else 2  # a combo with any IV drug is listed with the IV drugs
             fill = esc(json.dumps([[i, q] for i, *_, q in lines]))
             text = "<br>".join(f"{esc(n)} {num(q)}{esc(u)}" for _, n, u, _, _, q in lines)
-            total = sum(p * q for *_, p, q in lines)
-            rows[where] = (f'<tr data-id=c{cid} class=combo hidden><td><input type=checkbox class=tick onchange="combo(this)" data-fill="{fill}">'
-                           f'<td colspan=4><b>{esc(name)}</b> <small>联合用药 ¥{total:.2f}</small><div class=lines>{text}</div>') + rows[where]
+            total = combo_total(price, fee, sum(p * q for *_, p, q in lines))
+            on = cid in chosen_combos
+            rows[where] = (f'<tr data-id=c{cid} class=combo{"" if on else " hidden"}><td><input type=checkbox class=tick name=c{cid} '
+                           f'onchange="combo(this)" data-fill="{fill}"{" checked" if on else ""}><td colspan=4><b>{esc(name)}</b> '
+                           f'<small>联合用药 ¥{total:.2f}{"（自定价）" if price is not None else ""}</small><div class=lines>{text}</div>') + rows[where]
     kind = "rx" if combos else "drugs"
     return picker(prefix + "iv", kind, rows[1], "静脉注射用药") + picker(prefix + "oral", kind, rows[0], "口服用药") + \
         picker(prefix + "ext", kind, rows[2], "外用药")

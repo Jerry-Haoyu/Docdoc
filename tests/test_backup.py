@@ -20,4 +20,8 @@ for day in range(1, 70):  # old copies beyond KEEP are removed, newest kept
 backup.backup_once(tmp / "backups")
 left = sorted(p.name for p in (tmp / "backups").glob("clinic-*.db"))
 assert len(left) == backup.KEEP and left[-1] == copies[0].name, left[-3:]
+backup.backup_once(tmp / "backups", tmp / "cloud")  # the cloud folder: one clinic.db, nothing else
+backup.backup_once(tmp / "backups", tmp / "cloud")
+assert [p.name for p in (tmp / "cloud").iterdir()] == ["clinic.db"]
+assert sqlite3.connect(tmp / "cloud" / "clinic.db").execute("SELECT name FROM patient").fetchall() == [("王芳",)]
 print("ok")

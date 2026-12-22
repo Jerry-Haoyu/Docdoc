@@ -4,11 +4,11 @@ from datetime import date, timedelta
 
 from ..db import CAUSES, SITES, db, state
 from ..ui import age, esc, num, page, search_box, tag
-from .combo import new_combo_dialog
+from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
 from .nurse import iv_queue
 
-SINCE = "created > date('now', 'localtime', '-56 days')"  # the data panel shows the last 8 weeks
+SINCE = "NOT deleted AND created > date('now', 'localtime', '-56 days')"  # the data panel: the last 8 weeks
 
 
 def pie(title, column, items):  # visits by visit.<column> as a CSS conic-gradient; values not in items (typed in) count as 其他
@@ -28,7 +28,7 @@ def weekly():  # line chart: visits per week
     today = date.today()
     new, old = [0] * 8, [0] * 8  # visits per week; "new" = the patient's first visit ever
     for day, first in db.execute(f"""SELECT date(created), created = (SELECT MIN(created) FROM visit
-                                     WHERE patient_id = v.patient_id) FROM visit v WHERE {SINCE}"""):
+                                     WHERE patient_id = v.patient_id AND NOT deleted) FROM visit v WHERE {SINCE}"""):
         (new if first else old)[7 - (today - date.fromisoformat(day)).days // 7] += 1
     series = {"新病人": ("#3b82f6", new), "老病人": ("#22c55e", old), "总共": ("#6b7280", [a + b for a, b in zip(new, old)])}
     top = max(series["总共"][1]) or 1
@@ -49,28 +49,26 @@ def count(table):
 
 def portal(q):
     patients = db.execute("""SELECT p.id, p.name, p.sex, p.dob, v.created, v.iv_sent, v.iv_done, v.paid FROM patient p
-        LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id ORDER BY created DESC LIMIT 1)
-        ORDER BY v.created IS NOT NULL, v.created DESC""")
+        LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND NOT deleted ORDER BY created DESC LIMIT 1)
+        WHERE NOT p.deleted ORDER BY v.created IS NOT NULL, v.created DESC""")
     prows = "".join(f'<tr data-id={i}><td><a class=row href="/p?id={i}">{esc(n)}</a><td>{age(dob)}<td>{esc(sex or "")}'
                     f'<td>{(c or "")[:10]}<td>{tag(state(*st)) if c else ""}' for i, n, sex, dob, c, *st in patients)
     drugs = db.execute("""SELECT d.id, d.name, d.maker, d.unit, (SELECT SUM(qty) FROM rx JOIN visit ON visit.id = visit_id
-        WHERE drug_id = d.id AND date(created) = date('now', 'localtime')) FROM drug d WHERE NOT d.deleted ORDER BY d.name""")
+        WHERE drug_id = d.id AND NOT visit.deleted AND date(created) = date('now', 'localtime')) FROM drug d WHERE NOT d.deleted ORDER BY d.name""")
     drows = "".join(f'<tr data-id={i} hidden><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>今日 {num(used or 0)}{esc(u)}'
                     for i, n, m, u, used in drugs)
-    combos = db.execute("""SELECT c.id, c.name, group_concat(d.name, '、'), SUM(d.price * cd.qty) FROM combo c
-        JOIN combo_drug cd ON cd.combo_id = c.id JOIN drug d ON d.id = cd.drug_id GROUP BY c.id ORDER BY c.name""")
     crows = "".join(f'<tr data-id={i} hidden><td><a class=row href="/combo?id={i}">{esc(n)}</a><td><small>{esc(ds)}</small><td>¥{p:.2f}'
-                    for i, n, ds, p in combos)
+                    for i, n, ds, p, *_ in combos())
     show = "onclick=\"document.getElementById('{}').showModal()\""
     return page(f'''<div class=portal><div class=col>
 <div class="block data"><h3>数据 <small>近8周</small></h3>
   <div class=charts>{pie("疾病成因", "cause", CAUSES)}{pie("疾病定位", "site", SITES)}{weekly()}</div>
-  <div class=totals>病人总数 <b>{count("patient")}</b>　病史总数 <b>{count("visit")}</b></div></div>
+  <div class=totals>病人总数 <b>{count("patient WHERE NOT deleted")}</b>　病史总数 <b>{count("visit WHERE NOT deleted")}</b></div></div>
 <div class=block>
-  <div class=head><h3>💊 药品</h3><button {show.format("newdrug")}>+ 新增药品</button></div>
+  <div class=head><h3><a href="/drugs">💊 药品 ›</a></h3><button {show.format("newdrug")}>+ 新增药品</button></div>
   {search_box("drugs", "drows", "查询药品：名字 / 厂商 / 拼音", drop=True)}
   <div class=scroll><table><tbody id=drows>{drows}</tbody></table></div>
-  <div class=head><h3>💊💊 联合用药</h3><button {show.format("newcombo")}>+ 新增联合模式</button></div>
+  <div class=head><h3><a href="/combos">💊💊 联合用药 ›</a></h3><button {show.format("newcombo")}>+ 新增联合模式</button></div>
   {search_box("combos", "crows", "查询联合用药：名称 / 药品", drop=True)}
   <div class=scroll><table><tbody id=crows>{crows}</tbody></table></div></div>
 <div class=tiles><a class="block tile" href="/settings">⚙️ 设置</a><span class="block tile off" title="还没有内容">📖 文档</span></div>

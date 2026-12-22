@@ -3,7 +3,7 @@ import os
 
 os.environ["EMR_DB"] = ":memory:"
 from emr.db import setting
-from emr.pages.patient import new_patient_form
+from emr.pages.patient import patient_form as new_patient_form
 from emr.pages.settings import save_clinic, settings_page
 
 assert setting("clinic_address") == "" and 'data-near=""' in new_patient_form()  # not set: search anywhere

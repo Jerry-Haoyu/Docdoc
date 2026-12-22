@@ -10,10 +10,10 @@ from . import backup, search
 from .db import DB_PATH
 from .pages import combo, drug, nurse, patient, photo, portal, settings
 
-GET = {"/": portal.portal, "/station": portal.station, "/p": patient.patient_page, "/drug": drug.drug_page,
+GET = {"/": portal.portal, "/station": portal.station, "/p": patient.patient_page, "/drug": drug.drug_page, "/drugs": drug.drugs_page,
        "/settings": settings.settings_page, "/nurse": nurse.nurse_page, "/nurse/history": nurse.history_page, "/match": search.match,
-       "/combo": combo.combo_page, "/camera": photo.camera_page, "/photos": photo.photos, "/img": photo.image}
-POST = {"/patient": patient.add_patient, "/visit": patient.save_visit,
+       "/combo": combo.combo_page, "/combos": combo.combos_page, "/camera": photo.camera_page, "/photos": photo.photos, "/img": photo.image}
+POST = {"/patient": patient.add_patient, "/patient/delete": patient.delete_patient, "/visit": patient.save_visit, "/visit/delete": patient.delete_visit,
         "/disease": patient.edit_diseases, "/send_iv": patient.send_iv, "/pay": patient.pay, "/iv": nurse.iv_done, "/iv/undo": nurse.iv_undo,
         "/drug": drug.save_drug, "/drug/delete": drug.delete_drug,
         "/combo": combo.save_combo, "/combo/delete": combo.delete_combo, "/settings": settings.save_settings, "/settings/clinic": settings.save_clinic, "/photo": photo.upload}

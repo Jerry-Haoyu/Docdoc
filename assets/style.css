@@ -49,6 +49,7 @@ iframe{flex:1;border:0;width:100%}
 .hist{display:flex;gap:1.5em}
 .hist>div:first-child{flex:1;min-width:0}
 .diseases{width:15em;flex:none;border-left:1px solid #e5e7eb;padding-left:1em}
+.allergy li{color:#dc2626;font-weight:bold}  /* 药物过敏: hard to miss */
 .newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;
         font-size:1.4em;padding:.6em 1em;margin:.8em 0}
 /* timeline: one grid; row 1 = boxes above, row 2 = arrow line + dots, row 3 = boxes below */
@@ -56,7 +57,9 @@ iframe{flex:1;border:0;width:100%}
 .line{grid-row:2;align-self:center;border-top:2px solid #6b7280;position:relative}
 .line::after{content:"";position:absolute;right:-2px;top:-8px;border:7px solid transparent;border-left:12px solid #6b7280;border-right:0}
 .dot{grid-row:2;place-self:center;width:12px;height:12px;border-radius:50%;z-index:1}
-.box{position:relative;display:block;color:inherit;border:1px solid #9ca3af;border-radius:8px;padding:.5em;font-size:13px}
+.box{position:relative;border:1px solid #9ca3af;border-radius:8px;padding:.5em 1.4em .5em .5em;font-size:13px}
+.box>a{display:block;color:inherit}
+.box .del{position:absolute;top:.2em;right:.1em}.box .del button{font-size:12px;opacity:.5}.box .del button:hover{opacity:1}
 .box.sel{border:2px solid #2563eb}
 .up{grid-row:1;align-self:end}.down{grid-row:3;align-self:start}
 .up::after,.down::after{content:"";position:absolute;left:50%;margin-left:-6px;border:6px solid transparent}
@@ -72,6 +75,8 @@ dialog::backdrop{background:#0006}
 .pick{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:.8em 0}
 .pick .scroll{max-height:28vh;margin:0}
 .tick{width:1.2em;height:1.2em;vertical-align:middle}
+.pricing{display:flex;flex-wrap:wrap;align-items:center;gap:.4em 1.2em;margin:.6em 0}.pricing label{margin:0}
+.pricing .search{flex:1;width:auto}
 .combo td{background:#eff6ff}.combo .lines{margin:.3em 0 0 1.5em;font-size:13px;color:#4b5563}  /* drugs of a 联合用药, indented */
 .dx{display:grid;grid-template-columns:200px 1fr 1.5fr;gap:1em;align-items:end}
 .dx input{width:100%;margin-top:.6em}.dx textarea{align-self:stretch;resize:none}

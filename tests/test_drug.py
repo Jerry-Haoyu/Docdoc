@@ -31,6 +31,22 @@ for bad in ({"name": "空"}, {"id": "9", "name": "x", "t2": "on", "q2": "1"}):
         raise AssertionError(bad)
     except (KeyError, ValueError):
         pass
+# groups (炎🔥 / 牙🦷 to start) and the two ways to price a combo
+from emr.pages.combo import combos, combos_page
+yan, ya = [i for i, in db.execute("SELECT id FROM choice WHERE kind = 'combo_group' ORDER BY id")]
+save_combo({"name": "牙1", "group": str(ya), "mode": "sum", "fee": "10", "t2": "on", "q2": "6"})  # 布洛芬 6 × ¥1 + 10
+save_combo({"name": "牙2", "group": str(ya), "mode": "custom", "price": "200", "t2": "on", "q2": "6"})
+assert [(n, total, how) for _, n, _, total, how, _ in combos()] == [("炎1", 6, ""), ("牙1", 16, "含操作费 ¥10.00"), ("牙2", 200, "自定价")]
+html = combos_page({})
+assert html.index("炎🔥") < html.index("牙🦷") < html.index("牙1") < html.index("未分类") < html.index("炎1")  # 炎1 has no group
+for bad in ({"name": "x", "mode": "custom", "t2": "on", "q2": "1"}, {"name": "x", "group": "999", "t2": "on", "q2": "1"},
+            {"name": "x", "fee": "-1", "t2": "on", "q2": "1"}):
+    try:
+        save_combo(bad)  # 自定价 left empty / no such group / negative fee
+        raise AssertionError(bad)
+    except (KeyError, ValueError):
+        pass
+db.execute("DELETE FROM combo WHERE id > 1")
 delete_combo({"id": "1"})
 assert combo() == [] and db.execute("SELECT COUNT(*) FROM combo").fetchone() == (0,)
 print("ok")
