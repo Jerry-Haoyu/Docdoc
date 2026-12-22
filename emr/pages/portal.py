@@ -1,19 +1,20 @@
-"""Main portal (doctor's Mac). Left: data, drugs and 联合用药, settings / 文档. Right: patient search, nurse station."""
+"""Main portal (doctor's Mac). Left: data (近 [n] 周), drugs and 联合用药, settings / 文档. Right: patient search, nurse station."""
 from collections import Counter
 from datetime import date, timedelta
 
-from ..db import CAUSES, SITES, db, state
+from ..db import CAUSES, SITES, db, setting, state
 from ..ui import age, esc, num, page, search_box, tag
 from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
 from .nurse import iv_queue
 
-SINCE = "NOT deleted AND created > date('now', 'localtime', '-56 days')"  # the data panel: the last 8 weeks
+def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the last 7 × weeks days, today included
+    return f"NOT deleted AND date(created) > date('now', 'localtime', '-{7 * int(weeks)} days')"
 
 
-def pie(title, column, items):  # visits by visit.<column> as a CSS conic-gradient; values not in items (typed in) count as 其他
+def pie(title, column, items, weeks):  # visits by visit.<column> as a CSS conic-gradient; values not in items (typed in) count as 其他
     names = dict(items)
-    n = Counter(v if v in names else "其他" for v, in db.execute(f"SELECT {column} FROM visit WHERE {SINCE}"))
+    n = Counter(v if v in names else "其他" for v, in db.execute(f"SELECT {column} FROM visit WHERE {since(weeks)}"))
     total, at, stops, legend = sum(n.values()) or 1, 0, [], ""
     for label, color in items:
         pct = n[label] * 100 / total
@@ -24,19 +25,23 @@ def pie(title, column, items):  # visits by visit.<column> as a CSS conic-gradie
            f'<div class=legend>{legend}</div></div>'
 
 
-def weekly():  # line chart: visits per week
+def weekly(weeks):  # line chart: visits per week, oldest week first
     today = date.today()
-    new, old = [0] * 8, [0] * 8  # visits per week; "new" = the patient's first visit ever
+    new, old = [0] * weeks, [0] * weeks  # visits per week; "new" = the patient's first visit ever
     for day, first in db.execute(f"""SELECT date(created), created = (SELECT MIN(created) FROM visit
-                                     WHERE patient_id = v.patient_id AND NOT deleted) FROM visit v WHERE {SINCE}"""):
-        (new if first else old)[7 - (today - date.fromisoformat(day)).days // 7] += 1
+                                     WHERE patient_id = v.patient_id AND NOT deleted) FROM visit v WHERE {since(weeks)}"""):
+        (new if first else old)[weeks - 1 - (today - date.fromisoformat(day)).days // 7] += 1
     series = {"新病人": ("#3b82f6", new), "老病人": ("#22c55e", old), "总共": ("#6b7280", [a + b for a, b in zip(new, old)])}
     top = max(series["总共"][1]) or 1
 
-    def points(vals):  # 8 weeks over x = 0..280, y = 100 (zero) .. 0 (top)
-        return " ".join(f"{k * 40},{100 - v * 100 / top:.0f}" for k, v in enumerate(vals))
+    dx = 280 / max(weeks - 1, 1)  # the weeks spread over x = 0..280
+
+    def points(vals):  # y = 100 (zero) .. 0 (top)
+        return " ".join(f"{k * dx:.1f},{100 - v * 100 / top:.0f}" for k, v in enumerate(vals))
     lines = "".join(f'<polyline fill=none stroke="{c}" stroke-width=2 points="{points(v)}"/>' for c, v in series.values())
-    ticks = "".join(f'<text x={k * 40} y=114>{(today - timedelta(7 * (7 - k))).strftime("%-m/%-d")}</text>' for k in range(8))
+    every = -(-weeks // 8)  # at most about 8 dates under the chart, counted back from this week
+    days = {k: today - timedelta(7 * (weeks - 1 - k)) for k in range(weeks) if (weeks - 1 - k) % every == 0}
+    ticks = "".join(f'<text x={k * dx:.1f} y=114>{d.month}/{d.day}</text>' for k, d in days.items())  # not %-m: no such thing on Windows
     key = " ".join(f'<span style="color:{c}">━</span> {n}' for n, (c, _) in series.items())
     svg = f'<svg viewBox="-22 -8 314 128" font-size=9 text-anchor=middle><line x1=0 y1=100 x2=280 y2=100 stroke=#ccc />' \
           f'<text x=-12 y=4>{top}</text><text x=-12 y=100>0</text>{lines}{ticks}</svg>'
@@ -47,7 +52,13 @@ def count(table):
     return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
 
-def portal(q):
+def portal(q):  # ?weeks=: the data panel's window, remembered for next time
+    if "weeks" in q:
+        if not 1 <= int(q["weeks"]) <= 520:
+            raise ValueError("近几周：1–520")
+        with db:
+            db.execute("INSERT OR REPLACE INTO setting VALUES('data_weeks', ?)", (str(int(q["weeks"])),))
+    weeks = int(setting("data_weeks") or 8)
     patients = db.execute("""SELECT p.id, p.name, p.sex, p.dob, v.created, v.iv_sent, v.iv_done, v.paid FROM patient p
         LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND NOT deleted ORDER BY created DESC LIMIT 1)
         WHERE NOT p.deleted ORDER BY v.created IS NOT NULL, v.created DESC""")
@@ -61,8 +72,9 @@ def portal(q):
                     for i, n, ds, p, *_ in combos())
     show = "onclick=\"document.getElementById('{}').showModal()\""
     return page(f'''<div class=portal><div class=col>
-<div class="block data"><h3>数据 <small>近8周</small></h3>
-  <div class=charts>{pie("疾病成因", "cause", CAUSES)}{pie("疾病定位", "site", SITES)}{weekly()}</div>
+<div class="block data"><h3>数据 <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
+    onchange="this.form.submit()"> 周</small></form></h3>
+  <div class=charts>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
   <div class=totals>病人总数 <b>{count("patient WHERE NOT deleted")}</b>　病史总数 <b>{count("visit WHERE NOT deleted")}</b></div></div>
 <div class=block>
   <div class=head><h3><a href="/drugs">💊 药品 ›</a></h3><button {show.format("newdrug")}>+ 新增药品</button></div>
