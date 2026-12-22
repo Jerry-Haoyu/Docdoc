@@ -91,7 +91,7 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time
 </div><div class=col>
 <div class=block>{search_box("patients", "prows", "病人：姓名 / 拼音 / 首字母 / 电话")}
   <div class=scroll><table><thead><tr><th>姓名<th>年纪<th>性别<th>上次到访时间<th>状态</thead><tbody id=prows>{prows}</tbody>
-  <tfoot><tr><td colspan=5><a class=row href="/p">未找到？点击添加新病人</a></tfoot></table></div></div>
+  <tfoot><tr><td colspan=5><a class=addnew href="/p" onclick="newPatient(this)">未找到？点击添加新病人</a></tfoot></table></div></div>
 <div class=block><h3>护士站 💉</h3><iframe src="/station"></iframe></div>
 </div></div>{new_drug_dialog()}{new_combo_dialog()}''')
 

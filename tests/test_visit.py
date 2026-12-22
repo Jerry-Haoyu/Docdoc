@@ -35,13 +35,15 @@ for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "
 assert db.execute("SELECT COUNT(*) FROM visit").fetchone() == (1,)  # failed saves left nothing behind
 # vital signs: empty = 未测量; out of range or half a blood pressure refused
 from emr.pages.patient import patient_page, vitals_text
-vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
-assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (38.5, 96, None, 130, 85)
-assert vitals_text(vid) == "体温 <b>38.5°C</b> · 脉搏 <b>96次/分</b> · 血氧饱和度 <small>未测量</small> · 血压 <b>130/85mmHg</b>"
+vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
+assert db.execute("SELECT temp, pulse, spo2, glucose, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (38.5, 96, None, 7.8, 130, 85)
+assert vitals_text(vid) == ("体温 <b>38.5°C</b> · 脉搏 <b>96次/分</b> · 血氧饱和度 <small>未测量</small> · 血糖 <b>7.8mmol/L</b> · "
+                            "血压 <b>130/85mmHg</b>")
 save_visit({"id": "1", "v": str(vid), "spo2": "97"})  # edit: the others now 未测量
 assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (None, None, 97, None, None)
 assert 'name=spo2 type=number step=1 min=50 max=100 placeholder="未测量" value="97"' in patient_page({"id": "1", "v": str(vid), "edit": "1"})
-for bad in ({"id": "1", "temp": "385"}, {"id": "1", "spo2": "101"}, {"id": "1", "bp_sys": "120"}):
+assert 'name=glucose type=number step=0.1 min=1 max=35 placeholder="未测量" value=""' in patient_page({"id": "1", "v": str(vid), "edit": "1"})
+for bad in ({"id": "1", "temp": "385"}, {"id": "1", "spo2": "101"}, {"id": "1", "bp_sys": "120"}, {"id": "1", "glucose": "56"}):
     try:
         save_visit(bad)  # typo / over 100% / 收缩压 without 舒张压
         raise AssertionError(bad)
@@ -77,6 +79,25 @@ assert "结账 ¥16.00" in card()
 db.execute("UPDATE combo SET price = 50 WHERE id = 3")
 save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "q2": "6"})
 assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
+# 新病人 from the home page's search: the typed name is filled in
+from emr.pages.patient import patient_form
+assert '<input name=name required value="张伟">' in patient_page({"name": "张伟"}) and '<input name=name required value="">' in patient_page({})
+# templated text boxes: 病史 (主诉 / 诊断 / 体格检查) and the patient's 其他病史 (家族史 / 手术或者外伤史)
+from emr.pages.patient import save_history
+html = patient_page({"id": "1"})
+assert "<textarea name=note autofocus>主诉：\n诊断：\n体格检查：\n</textarea>" in html  # a new 病史 starts with the headings
+assert ">家族史：\n手术或者外伤史：\n</textarea>" in html
+assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("其他病史：") < html.index("单击查看，双击修改")  # own row, above the timeline
+v3 = int(save_visit({"id": "1", "note": "主诉：\r\n诊断：\r\n体格检查：\r\n"}).split("v=")[1])  # sent back untouched (browsers: \r\n)
+assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("",)  # counts as nothing written
+save_visit({"id": "1", "v": str(v3), "note": "主诉：咳嗽3天\r\n诊断：上感\r\n体格检查：咽红\r\n"})
+assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽3天\n诊断：上感\n体格检查：咽红",)
+assert "主诉：咳嗽3天" in patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("id=edit")[1]  # editing shows what was written
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v3,))  # out of the way of the checks below
+save_history({"id": "1", "history": "家族史：\r\n手术或者外伤史：\r\n"})
+assert db.execute("SELECT history FROM patient WHERE id = 1").fetchone() == (None,)
+save_history({"id": "1", "history": "家族史：父亲高血压\r\n手术或者外伤史：2019 阑尾切除"})
+assert ">家族史：父亲高血压\n手术或者外伤史：2019 阑尾切除</textarea>" in patient_page({"id": "1"})
 # 修改信息: basic info changed in place; an age-only birthday shows as the age again
 from emr.pages.patient import delete_visit, edit_diseases
 add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址"})
@@ -123,6 +144,13 @@ html = patient_page({"id": "9"})
 assert photo.open_visit is None
 # a name with a quote reaches 删除病人's confirm() as data, so the confirm still appears (and no script can be slipped in)
 assert 'data-name="O&#x27;Brien"' in html and "确定删除病人 ' + this.dataset.name + '？" in html and "确定删除病人 O" not in html
+# a picture: ✕ really deletes it (after a confirm saying so)
+with db:
+    pic = db.execute("INSERT INTO photo(visit_id, mime, data) VALUES(1, 'image/jpeg', x'ff')").lastrowid
+html = photo.photos({"v": "1"})
+assert f'name=id value={pic}>' in html and "删除后无法恢复" in html
+assert photo.delete_photo({"id": str(pic)}) == "/photos?v=1"
+assert db.execute("SELECT COUNT(*) FROM photo").fetchone() == (0,) and "暂无图片" in photo.photos({"v": "1"})
 # deleting a patient hides them, records kept
 delete_patient({"id": "1"})
 try:

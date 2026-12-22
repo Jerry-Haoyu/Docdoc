@@ -3,7 +3,7 @@ and an amount, and the code that reads the ticked rows back from the form.
 Form fields per drug: t<id> ticked, q<id> quantity, f<id> / m<id> IV fluid and ml (left out = 默认: the nurse decides). tick() / typed() / combo() are in app.js."""
 import json
 
-from ..db import FLUID_ML, FLUIDS, combo_total, db
+from ..db import FLUID_ML, FLUIDS, ROUTES, combo_total, db
 from ..ui import esc, num, options, search_box
 
 
@@ -19,8 +19,27 @@ def amount(name, value, placeholder, chosen, positive=False):  # typing in it ti
             f'{" required" if chosen else ""}>')
 
 
-def picker(tbody, kind, rows, label):
-    return f'<div>{search_box(kind, tbody, label, drop=True)}<div class=scroll><table><tbody id={tbody}>{rows}</tbody></table></div></div>'
+def picker(tbody, kind, rows, label, add=""):  # add: what to offer when nothing matches (see adder)
+    return f'<div>{search_box(kind, tbody, label, drop=True)}<div class=scroll><table><tbody id={tbody}>{rows}</tbody></table></div>{add}</div>'
+
+
+def adder(prefix, route, fluids):
+    """Under a drug picker, shown by missing() in app.js when no drug matches what was typed: 这个药品不存在，点击添加.
+    The click asks only for its 种类 (this picker's first); newDrug() then makes it, name only, and ticks it in its picker."""
+    kinds = "".join(f'<button type=button class="big{" green" if k == route else ""}" value={k} onclick="newDrug(this)">{r}</button>'
+                    for k, r in sorted(enumerate(ROUTES), key=lambda x: x[0] != route))
+    return (f'<div class=adddrug hidden data-prefix={prefix} data-fluids={int(fluids)}>'
+            f'<button type=button class=addnew onclick="this.nextElementSibling.showModal()">这个药品不存在，点击添加「<b></b>」</button>'
+            f'<dialog><h3>新增药品「<b></b>」</h3><p>这是什么种类的药？<small>厂商、单价等可以以后在药品页补充</small></p>'
+            f'<div class=pay>{kinds}</div><button type=button class=gray onclick="this.closest(\'dialog\').close()">取消</button></dialog></div>')
+
+
+def drug_row(i, name, maker, unit, route, chosen, fluids):  # one drug in a picker; chosen: (qty, fluid, ml) if ticked, else None
+    qty, fl, ml = chosen or (None, None, None)
+    fluid = f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> ' \
+            f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
+        if route == 1 and fluids else ""
+    return row(i, f"t{i}", chosen is not None, esc(name), esc(maker or ""), amount(f"q{i}", qty, unit, chosen is not None, positive=True), fluid)
 
 
 def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  # never changed in here, so the shared {} is safe
@@ -33,11 +52,7 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  
     for i, n, m, u, route, deleted in db.execute("SELECT id, name, maker, unit, route, deleted FROM drug ORDER BY name"):
         if deleted and i not in chosen:
             continue
-        qty, fl, ml = chosen.get(i, (None, None, None))
-        fluid = f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> ' \
-                f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
-            if route == 1 and fluids else ""
-        rows[route] += row(i, f"t{i}", i in chosen, esc(n), esc(m or ""), amount(f"q{i}", qty, u, i in chosen, positive=True), fluid)
+        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids)
     if combos:
         current = db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall()
         for cid, (name, price) in chosen_combos.items():  # deleted since it was prescribed: no drugs to fill in, but still on the bill
@@ -59,8 +74,8 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  
                            f'onchange="combo(this)" data-fill="{fill}"{" checked" if on else ""}><td colspan=4><b>{esc(name)}</b> '
                            f'<small>联合用药 ¥{total:.2f}{"（自定价）" if price is not None else ""}</small><div class=lines>{text}</div>') + rows[where]
     kind = "rx" if combos else "drugs"
-    return picker(prefix + "iv", kind, rows[1], "静脉注射用药") + picker(prefix + "oral", kind, rows[0], "口服用药") + \
-        picker(prefix + "ext", kind, rows[2], "外用药")
+    return picker(prefix + "iv", kind, rows[1], "静脉注射用药", adder(prefix, 1, fluids)) + \
+        picker(prefix + "oral", kind, rows[0], "口服用药", adder(prefix, 0, fluids)) + picker(prefix + "ext", kind, rows[2], "外用药", adder(prefix, 2, fluids))
 
 
 def ticked_drugs(f):  # the form -> [(drug id, current price, qty, fluid, ml)] for every ticked drug

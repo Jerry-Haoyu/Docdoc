@@ -19,7 +19,8 @@ assert 'value=8' in portal({}) and 'value=12' in portal({"weeks": "12"}) and 'va
 for bad in ("0", "999", "x"):
     try: portal({"weeks": bad}); raise AssertionError(bad)
     except ValueError: pass
-assert "this.form.requestSubmit()" in portal({})  # the browser checks 1–520 before sending, instead of an error page
+assert "this.form.requestSubmit()" in portal({})
+assert '<a class=addnew href="/p" onclick="newPatient(this)">未找到？点击添加新病人</a>' in portal({})  # the browser checks 1–520 before sending, instead of an error page
 db.execute("INSERT INTO visit(patient_id, created) VALUES(1, ?)", (f"{date.today() + timedelta(1)} 10:00",))  # clock was ahead
 assert total(8) == [1, 0, 0, 0, 0, 0, 1, 3] and portal({})  # left out, no crash
 print("ok")

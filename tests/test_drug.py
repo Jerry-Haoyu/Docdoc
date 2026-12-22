@@ -48,5 +48,17 @@ for bad in ({"name": "x", "mode": "custom", "t2": "on", "q2": "1"}, {"name": "x"
         pass
 db.execute("DELETE FROM combo WHERE id > 1")
 delete_combo({"id": "1"})
+# 这个药品不存在，点击添加: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
+from emr.pages.drug import drug_row_page
+from emr.pages.rx import drug_pickers
+assert "这个药品不存在，点击添加" in drug_pickers("new", {}, combos=True) and drug_pickers("new", {}).count("class=adddrug") == 3
+where = save_drug({"name": "阿莫西林", "route": "静脉注射", "fluids": "1"})
+did = db.execute("SELECT id FROM drug WHERE name = '阿莫西林'").fetchone()[0]
+assert where == f"/drug/row?id={did}&fluids=1"
+assert db.execute("SELECT maker, unit, route, price, cost FROM drug WHERE id=?", (did,)).fetchone() == (None, "", 1, 0, None)
+html = drug_row_page({"id": str(did), "fluids": "1"})
+assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
+assert f"name=f{did}" not in drug_row_page({"id": str(did), "fluids": "0"})  # in the 联合用药 form: no IV fluid
+assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
 assert combo() == [] and db.execute("SELECT COUNT(*) FROM combo").fetchone() == (0,)
 print("ok")

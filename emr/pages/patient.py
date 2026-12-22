@@ -9,8 +9,8 @@ from ..ui import BODY, age, esc, map_box, num, options, page, tag
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
 
 
-def patient_form(p=None):  # 新病人, or 修改信息 (p = id, name, sex, dob, phone, address)
-    pid, name, sex, dob, phone, address = p or (None, "", None, "", "", "")
+def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address)
+    pid, name, sex, dob, phone, address = p or (None, name, None, "", "", "")
     near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""  # the address map looks near the clinic
     only_age = len(dob or "") == 4  # just a birth year: show it as an age
     return page(f'<a href="{f"/p?id={pid}" if pid else "/"}">← 返回</a><form class=card method=post action=/patient>'
@@ -24,10 +24,10 @@ def patient_form(p=None):  # 新病人, or 修改信息 (p = id, name, sex, dob,
                 f'{map_box()}<button>{"保存" if pid else "创建"}</button></form>')
 
 
-def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog] [&info=1: 修改信息]
+def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog] [&info=1: 修改信息]; no id: 新病人 [&name=]
     photo.open_visit = None  # until a 病史 is shown below: the phone must not upload into the last patient's record
     if "id" not in q:
-        return patient_form()
+        return patient_form(name=q.get("name", ""))
     pid = int(q["id"])
     row = db.execute("SELECT name, sex, dob, phone, address FROM patient WHERE id=? AND NOT deleted", (pid,)).fetchone()
     if not row:
@@ -45,8 +45,10 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
         <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
     head = f'''<a href="/">← 首页</a><div class=card><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
         性别：{esc(sex or "")} · {age(dob)}岁 · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
-    history = f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div>
-        <div class=diseases>{choices(pid, "disease", "基础疾病")}</div><div class="diseases allergy">{choices(pid, "allergy", "药物过敏")}</div></div>'''
+    # its own row, above the timeline: allergies are in view before anything is prescribed
+    conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病")}</div><div class=allergy>{choices(pid, "allergy", "药物过敏")}</div>
+        <div>{past_history(pid)}</div></div>'''
+    history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="document.getElementById(\'new\').showModal()">新增病史 <span>⊕</span></button>'
     lists = "".join(f'<datalist id={k}>{"".join(f"<option>{n}" for n, _ in items)}</datalist>' for k, items in (("sites", SITES), ("causes", CAUSES)))
     dialogs = lists + visit_dialog(pid, name)
@@ -75,6 +77,23 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
 
 
+# Text boxes start with these headings to fill in; saved with nothing written under them, they count as empty (see written)
+NOTE_TEMPLATE = "主诉：\n诊断：\n体格检查：\n"  # a 病史's main text
+HISTORY_TEMPLATE = "家族史：\n手术或者外伤史：\n"  # the patient's 其他病史
+
+
+def written(text, template):  # what was typed into a templated box, "" if only the template (whatever the spacing / line ends)
+    text = text.replace("\r\n", "\n").strip()  # browsers send a textarea's line ends as \r\n
+    return "" if "".join(text.split()) == "".join(template.split()) else text
+
+
+def past_history(pid):  # 家族史 / 手术或者外伤史: free text; the 保存 button turns orange once something is changed
+    text, = db.execute("SELECT history FROM patient WHERE id=?", (pid,)).fetchone()
+    return f'''<form method=post action=/patient/history><input type=hidden name=id value={pid}><b>其他病史：</b>
+        <textarea name=history rows=4 oninput="this.form.querySelector('button').className = 'orange'">{esc(text or HISTORY_TEMPLATE)}</textarea>
+        <button class=gray>保存</button></form>'''
+
+
 NONE = {"disease": "no_disease", "allergy": "no_allergy"}  # the patient column that says 无 for each list
 
 
@@ -98,10 +117,13 @@ def vitals_of(vid):  # {column: value, None = 未测量} for a visit; all None f
     return dict(zip((c for c, *_ in VITALS), row or [None] * len(VITALS)))
 
 
-def vitals_text(vid):  # 体温 36.8°C · 脉搏 未测量 · 血氧饱和度 98% · 血压 120/80mmHg
+SINGLE = [v for v in VITALS if not v[0].startswith("bp_")]  # each one number; 血压 (bp_sys / bp_dia) is shown as one pair
+
+
+def vitals_text(vid):  # 体温 36.8°C · 脉搏 未测量 · 血氧饱和度 98% · 血糖 5.6mmol/L · 血压 120/80mmHg
     v = vitals_of(vid)
     shown = lambda text, x: f"<b>{text}</b>" if x is not None else "<small>未测量</small>"
-    parts = [f"{label} {shown(num(v[c]) + unit if v[c] is not None else '', v[c])}" for c, label, unit, *_ in VITALS[:3]]
+    parts = [f"{label} {shown(num(v[c]) + unit if v[c] is not None else '', v[c])}" for c, label, unit, *_ in SINGLE]
     bp = f'{num(v["bp_sys"])}/{num(v["bp_dia"])}mmHg' if v["bp_sys"] is not None else ""
     return " · ".join(parts + [f"血压 {shown(bp, v['bp_sys'])}"])
 
@@ -111,7 +133,7 @@ def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two 
     both = 'oninput="this.form.bp_sys.required = this.form.bp_dia.required = !!(this.form.bp_sys.value || this.form.bp_dia.value)"'
     box = {c: (f'<input class=qty name={c} type=number step={step} min={lo} max={hi} placeholder="{"未测量" if c[:2] != "bp" else label}" '
                f'value="{num(v[c]) if v[c] is not None else ""}"{" " + both if c[:2] == "bp" else ""}>') for c, label, _, step, lo, hi in VITALS}
-    return "".join(f"<label>{label} {box[c]} {unit}</label>" for c, label, unit, *_ in VITALS[:3]) + \
+    return "".join(f"<label>{label} {box[c]} {unit}</label>" for c, label, unit, *_ in SINGLE) + \
         f'<label>血压 {box["bp_sys"]} / {box["bp_dia"]} mmHg</label>'
 
 
@@ -162,7 +184,7 @@ def visit_dialog(pid, name, v=None):
 <div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>
-  <textarea name=note placeholder="诊断" autofocus>{esc(note or "")}</textarea></div>
+  <textarea name=note autofocus>{esc(note or NOTE_TEMPLATE)}</textarea></div>
 <div class=vitals>{vitals_inputs(vid)}</div>
 {rx}<button class=big>{"保存修改" if v else "创建病史"}</button></form></dialog>'''
 
@@ -235,14 +257,15 @@ def vitals(f):  # the dialog's vital signs -> [value, or None = 未测量] in VI
         if x is not None and not lo <= x <= hi:
             raise ValueError(f"{label} {x} 不在 {lo}–{hi} 之间")
         out.append(x)
-    if (out[3] is None) != (out[4] is None):
+    v = dict(zip((c for c, *_ in VITALS), out))
+    if (v["bp_sys"] is None) != (v["bp_dia"] is None):
         raise ValueError("血压要填收缩压和舒张压两个数")
     return out
 
 
 def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) changes to one; a paid one keeps its 处方
     pid, vid = int(f["id"]), int(f["v"]) if "v" in f else None
-    texts = [f.get(k, "").strip() for k in ("site", "cause", "note")] + vitals(f)
+    texts = [f.get("site", "").strip(), f.get("cause", "").strip(), written(f.get("note", ""), NOTE_TEMPLATE)] + vitals(f)
     cols = ["site", "cause", "note"] + [c for c, *_ in VITALS]
     with db:
         if vid is None:
@@ -262,6 +285,14 @@ def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) chan
             db.executemany("INSERT INTO visit_combo VALUES(?,?,?,?)", [(vid, *x) for x in combos])
             db.executemany("INSERT INTO op(visit_id, choice_id, price) VALUES(?,?,?)", [(vid, *x) for x in ops])
     return back(vid)
+
+
+def save_history(f):  # POST /patient/history: the 其他病史 box
+    pid, text = int(f["id"]), written(f.get("history", ""), HISTORY_TEMPLATE)
+    with db:
+        if not db.execute("UPDATE patient SET history=? WHERE id=? AND NOT deleted", (text or None, pid)).rowcount:
+            raise KeyError(pid)
+    return f"/p?id={pid}"
 
 
 def delete_patient(f):  # POST /patient/delete: hidden everywhere, not removed: medical records are kept (deleted=1 in the database)

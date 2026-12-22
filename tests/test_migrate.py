@@ -15,7 +15,7 @@ old.close()
 os.environ["EMR_DB"] = str(path)
 from emr.db import db
 
-assert db.execute("SELECT name, deleted, no_disease, no_allergy FROM patient").fetchall() == [("王芳", 0, 0, 0)]  # 未填写
+assert db.execute("SELECT name, deleted, no_disease, no_allergy, history FROM patient").fetchall() == [("王芳", 0, 0, 0, None)]  # 未填写
 assert db.execute("SELECT name, group_id, price, fee FROM combo").fetchall() == [("炎1", None, None, 0)]  # 药价合计, no fee: as before
 assert db.execute("SELECT qty, price, covered FROM rx").fetchall() == [(2, 10, 0)]
 assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit").fetchall() == []  # the columns exist

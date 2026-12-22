@@ -1,6 +1,7 @@
 """Drugs: the 新增药品 dialog (opened from the portal), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, db
 from ..ui import esc, num, options, page
+from .rx import drug_row
 
 
 def new_drug_dialog():  # 种类 and 名字 are required; the gray boxes are optional
@@ -43,7 +44,14 @@ def drug_page(q):  # edit one drug
         onclick="return confirm('确定删除该药品？')">删除药品</button></form>''')
 
 
-def save_drug(f):  # POST /drug: from the dialog (new drug) or the edit page (with id)
+def drug_row_page(q):  # GET /drug/row?id=&fluids=: a drug just added from a picker, as a ticked row for it (newDrug in app.js)
+    d = db.execute("SELECT id, name, maker, unit, route FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
+    if not d:
+        raise KeyError(q["id"])
+    return drug_row(*d, (None, None, None), q.get("fluids") == "1")
+
+
+def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), or a picker (with fluids: answers with the row)
     route = ROUTES.index(f["route"])  # ValueError unless it is one of ROUTES
     price, cost = float(f.get("price", 0)), float(f["cost"]) if "cost" in f else None
     if not (price >= 0 and (cost is None or cost >= 0)):
@@ -53,7 +61,9 @@ def save_drug(f):  # POST /drug: from the dialog (new drug) or the edit page (wi
         if "id" in f:
             db.execute("UPDATE drug SET name=?, maker=?, unit=?, route=?, price=?, cost=?, note=? WHERE id=?", (*vals, int(f["id"])))
         else:
-            db.execute("INSERT INTO drug(name, maker, unit, route, price, cost, note) VALUES(?,?,?,?,?,?,?)", vals)
+            did = db.execute("INSERT INTO drug(name, maker, unit, route, price, cost, note) VALUES(?,?,?,?,?,?,?)", vals).lastrowid
+            if "fluids" in f:
+                return f"/drug/row?id={did}&fluids={int(f['fluids'] == '1')}"
     return "/"
 
 

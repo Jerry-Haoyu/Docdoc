@@ -30,10 +30,21 @@ def upload(f):  # POST /photo (multipart): f = {field name: [(bytes, content typ
     return "/camera?ok=1"
 
 
-def photos(q):  # GET /photos?v=: the 图片 section of a record (an iframe that refreshes, so new uploads appear)
-    imgs = "".join(f'<a href="/img?id={i}" target=_blank><img class=thumb src="/img?id={i}"></a>'
+def photos(q):  # GET /photos?v=: the 图片 section of a record (an iframe that refreshes, so new uploads appear); ✕ deletes one
+    delete = '''<form method=post action=/photo/delete><input type=hidden name=id value={}>
+        <button onclick="return confirm('确定删除这张图片？\\n删除后无法恢复。')" title="删除图片">✕</button></form>'''
+    imgs = "".join(f'<span class=ph><a href="/img?id={i}" target=_blank><img class=thumb src="/img?id={i}"></a>{delete.format(i)}</span>'
                    for i, in db.execute("SELECT id FROM photo WHERE visit_id=? ORDER BY id", (int(q["v"]),)))
     return page("<body class=bare>" + (imgs or "<small>暂无图片。手机打开 小医院-📷 拍照上传</small>"), refresh=True)
+
+
+def delete_photo(f):  # POST /photo/delete: really removed (unlike patients and 病史), as the confirm says; daily backups still have it
+    row = db.execute("SELECT visit_id FROM photo WHERE id=?", (int(f["id"]),)).fetchone()
+    if not row:
+        raise KeyError(f["id"])
+    with db:
+        db.execute("DELETE FROM photo WHERE id=?", (int(f["id"]),))
+    return f"/photos?v={row[0]}"
 
 
 def image(q):  # GET /img?id= -> (bytes, content type)

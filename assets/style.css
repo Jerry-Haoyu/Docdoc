@@ -8,7 +8,11 @@ table{border-collapse:collapse;width:100%}
 th,td{padding:.45em;border-bottom:1px solid #e5e7eb;text-align:left}
 th{position:sticky;top:0;background:#fff;z-index:1}
 tr{position:relative} a.row::after{content:"";position:absolute;inset:0}  /* whole table row clickable */
-tfoot td{text-align:center;border-bottom:0;padding:.8em}  /* 未找到？点击添加新病人, under the patient list */
+tfoot td{position:sticky;bottom:0;background:#fff;border-bottom:0;padding:.6em 0}  /* 未找到？点击添加新病人: always in view */
+.addnew{display:block;width:100%;background:#2563eb;color:#fff;border-radius:8px;padding:.8em;margin:.3em 0;
+        font-size:1.1em;font-weight:bold;text-align:center;box-shadow:0 2px 6px #2563eb55}
+.addnew:hover{background:#1d4ed8}
+.adddrug dialog{width:min(30em,90vw)}  /* 这个药品不存在: pick its 种类 */
 button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:.15em 0}
 .big{width:100%;padding:1em;font-size:1.15em}
 input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}
@@ -48,11 +52,12 @@ iframe{flex:1;border:0;width:100%}
 .pie{width:120px;height:120px;border-radius:50%}
 .legend{font-size:12px;display:grid;grid-template-columns:auto auto;gap:0 .8em}
 /* patient page */
-.hist{display:flex;gap:1.5em}
-.hist>div:first-child{flex:1;min-width:0}
-.diseases{width:15em;flex:none;border-left:1px solid #e5e7eb;padding-left:1em}
+/* 基础疾病 | 药物过敏 | 其他病史: one row of three columns, above the timeline */
+.conds{display:grid;grid-template-columns:1fr 1fr 2fr;gap:1em}
+.conds>div+div{border-left:1px solid #e5e7eb;padding-left:1em}
+.conds textarea{width:100%;resize:vertical;margin:.4em 0 .2em}
 .allergy li{color:#dc2626;font-weight:bold}  /* 药物过敏: hard to miss */
-.diseases li.none{color:#16a34a;font-weight:bold}  /* 无: asked, none */
+.conds li.none{color:#16a34a;font-weight:bold}  /* 无: asked, none */
 .newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;
         font-size:1.4em;padding:.6em 1em;margin:.8em 0}
 /* timeline: one grid; row 1 = boxes above, row 2 = arrow line + dots, row 3 = boxes below */
@@ -70,6 +75,8 @@ iframe{flex:1;border:0;width:100%}
 /* photos */
 .photos{width:100%;height:150px;flex:none}
 .thumb{height:130px;margin:0 6px 6px 0;border-radius:6px;border:1px solid #ddd}
+.ph{position:relative;display:inline-block}.ph form{position:absolute;top:4px;right:10px}  /* ✕ on a picture's corner */
+.ph button{background:#000a;color:#fff;border-radius:50%;padding:0 .45em;font-size:13px;margin:0}.ph button:hover{background:#dc2626}
 .cam{display:block;text-align:center;background:#2563eb;color:#fff;border-radius:10px;padding:2.5em 1em;font-size:1.4em;margin:.8em 0}
 /* 新增病史 dialog */
 dialog{width:min(72em,96vw);max-height:94vh;border:0;border-radius:12px;padding:1.2em}

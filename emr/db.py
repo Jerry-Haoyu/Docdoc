@@ -18,12 +18,12 @@ FLUID_ML = [100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
 # visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
 VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("pulse", "脉搏", "次/分", 1, 20, 250), ("spo2", "血氧饱和度", "%", 1, 50, 100),
-          ("bp_sys", "收缩压", "mmHg", 1, 50, 300), ("bp_dia", "舒张压", "mmHg", 1, 20, 200)]
+          ("glucose", "血糖", "mmol/L", 0.1, 1, 35), ("bp_sys", "收缩压", "mmHg", 1, 50, 300), ("bp_dia", "舒张压", "mmHg", 1, 20, 200)]
 STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green")]
 
 DB_PATH = os.environ.get("EMR_DB") or str(Path.home() / "小诊所数据" / "clinic.db")
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-db = sqlite3.connect(DB_PATH)
+db = sqlite3.connect(DB_PATH, check_same_thread=False)  # the server's threads use it one at a time (__main__.LOCK)
 db.executescript("""
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS patient(
@@ -77,11 +77,12 @@ for table, column, decl in [
         ("visit", "deleted", "INTEGER NOT NULL DEFAULT 0"),    # a deleted 病史 likewise: hidden everywhere, kept
         ("patient", "no_disease", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 基础疾病 无 (asked: none); 0 and no entries = 未填写
         ("patient", "no_allergy", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 药物过敏 无; likewise
+        ("patient", "history", "TEXT"),                        # 家族史 / 手术或者外伤史 (free text); NULL = nothing written
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
         ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # id of the 自定价 联合用药 (visit_combo) paying for it; 0 = itself
-        *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia"))]:  # vital signs, see VITALS; NULL = 未测量
+        *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia", "glucose"))]:  # vital signs, see VITALS; NULL = 未测量
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back

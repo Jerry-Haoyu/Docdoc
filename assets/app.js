@@ -11,6 +11,38 @@ async function filter(input) {
   const kept = tbody.all.filter(row => row.querySelector('.tick:checked') && !rows.includes(row));  // ticked rows stay, on top
   for (const row of tbody.all) row.hidden = true;
   for (const row of [...kept, ...rows]) { row.hidden = false; tbody.append(row); }
+  const add = input.parentNode.querySelector('.adddrug');
+  if (add) missing(add, q, ids);
+}
+// Drug pickers (pages/rx.py adder): when no drug at all matches what was typed (a 联合用药 may), offer to add it as one.
+function missing(add, q, ids) {
+  add.hidden = !q || ids.some(id => typeof id === 'number');  // drug ids are numbers, 联合用药 'c<id>'
+  for (const b of add.querySelectorAll('b')) b.textContent = q;
+}
+async function newDrug(button) {  // its 种类 picked: make the drug (name only), then add it to its picker, ticked
+  const add = button.closest('.adddrug'), input = add.parentNode.querySelector('.search');
+  button.disabled = true;  // one click, one drug
+  try {
+    const r = await fetch('/drug', {method: 'POST', body: new URLSearchParams(
+      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids})});
+    if (!r.ok) throw r.status;
+    const tbody = document.getElementById(add.dataset.prefix + ['oral', 'iv', 'ext'][button.value]);
+    tbody.insertAdjacentHTML('afterbegin', await r.text());  // the answer is the new row (drug.drug_row_page)
+    const row = tbody.firstElementChild;
+    if (tbody.all) tbody.all.unshift(row);
+    button.closest('dialog').close();
+    add.hidden = true;
+    row.querySelector('.qty').focus();
+  } catch (e) {
+    alert('添加失败：' + e);
+  } finally {
+    button.disabled = false;
+  }
+}
+// Home page: 未找到？点击添加新病人 takes a Chinese name typed in the patient search along to the new-patient form
+function newPatient(link) {
+  const q = document.querySelector('[data-tbody=prows]').value.trim();
+  link.href = /^[\u4e00-\u9fff·]+$/.test(q) ? '/p?name=' + encodeURIComponent(q) : '/p';
 }
 // Pages made with page(refresh=True) (nurse queue, camera, photos, nurse station): every 2 s, fetch the page again
 // and if it changed, swap in the new #live part (or the whole body if there is none). No reload, so nothing flickers,
