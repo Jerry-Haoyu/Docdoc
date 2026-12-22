@@ -48,16 +48,16 @@ for bad in ({"name": "x", "mode": "custom", "t2": "on", "q2": "1"}, {"name": "x"
         pass
 db.execute("DELETE FROM combo WHERE id > 1")
 delete_combo({"id": "1"})
-# 这个药品不存在，点击添加: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
+# ➕未找到需要的药物？添加, always next to each drug picker's search box: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
 from emr.pages.drug import drug_row_page
 from emr.pages.rx import drug_pickers
-assert "这个药品不存在，点击添加" in drug_pickers("new", {}, combos=True) and drug_pickers("new", {}).count("class=adddrug") == 3
+assert drug_pickers("new", {}).count(">➕未找到需要的药物？添加</button>") == 3 and "openDrug(this, 'new', '静脉注射', 1)" in drug_pickers("new", {})
 where = save_drug({"name": "阿莫西林", "route": "静脉注射", "fluids": "1"})
 did = db.execute("SELECT id FROM drug WHERE name = '阿莫西林'").fetchone()[0]
 assert where == f"/drug/row?id={did}&fluids=1"
 assert db.execute("SELECT maker, unit, route, price, cost FROM drug WHERE id=?", (did,)).fetchone() == (None, "", 1, 0, None)
 html = drug_row_page({"id": str(did), "fluids": "1"})
-assert f"name=t{did} onchange=\"tick(this); joinMaybe(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
+assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
 assert f"name=f{did}" not in drug_row_page({"id": str(did), "fluids": "0"})  # in the 联合用药 form: no IV fluid
 assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
 # 单位剂量 / 默认单位数: a drug added from a picker comes ticked at its 默认单位数
@@ -73,16 +73,23 @@ assert 'name=dose type=number step=any min=0 value="0.75"' in drug_page({"id": s
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: ticked with nothing filled in
 assert db.execute("SELECT dose, count FROM drug WHERE id=?", (did,)).fetchone() == (None, None)
 assert 'placeholder="总量" value=""' in drug_row_page({"id": str(did)})
-# ➕未找到需要的药物？添加: the full board, above the pickers of 新增病史 / 修改病史 but not of a paid one; every field is saved
+# ➕未找到需要的药物？添加: the full board, from the pickers of 新增病史 / 修改病史 but not of a paid one; every field is saved
 from emr.pages.patient import patient_page
 db.execute("INSERT INTO patient(id, name) VALUES(1, '王芳')")
 db.execute("INSERT INTO visit(id, patient_id) VALUES(1, 1)")
 html = patient_page({"id": "1", "v": "1", "edit": "1"})
-assert html.count(">➕未找到需要的药物？添加</button>") == 2 and html.count("<dialog id=newdrug>") == 1 and "openDrug('edit')" in html
+assert html.count(">➕未找到需要的药物？添加</button>") == 6 and html.count("<dialog id=newdrug>") == 1 and "openDrug(this, 'edit', " in html
 db.execute("UPDATE visit SET paid = '2026-01-01', pay_method = 0")
-assert patient_page({"id": "1", "v": "1", "edit": "1"}).count(">➕未找到需要的药物？添加</button>") == 1  # 新增病史 only
+assert patient_page({"id": "1", "v": "1", "edit": "1"}).count(">➕未找到需要的药物？添加</button>") == 3  # 新增病史 only
 where = save_drug({"name": "全", "route": "外用", "maker": "厂", "price": "2", "cost": "1", "unit": "支", "dose": "5", "count": "2", "note": "饭后", "fluids": "1"})
 assert where.startswith("/drug/row?") and db.execute("SELECT maker, price, cost, unit, dose, count, note FROM drug WHERE name = '全'").fetchone() == \
     ("厂", 2, 1, "支", 5, 2, "饭后")
+count = lambda: db.execute("SELECT COUNT(*) FROM drug").fetchone()[0]
+n = count()
+assert save_drug({"name": "全", "route": "外用", "maker": "厂", "price": "2", "cost": "1", "unit": "支", "dose": "5", "count": "2", "note": "饭后", "fluids": "1"}) == where
+assert count() == n  # 添加 pressed again after a lost answer: the same drug
+assert save_drug({"name": "全", "route": "外用", "maker": "另一厂", "fluids": "1"}) != where and count() == n + 1  # same name, other 厂商
+from emr.pages.combo import combo_page
+assert combos_page({}).count("<dialog id=newdrug>") == 1  # the 联合用药 pickers open it too
 assert combo() == [] and db.execute("SELECT COUNT(*) FROM combo").fetchone() == (0,)
 print("ok")

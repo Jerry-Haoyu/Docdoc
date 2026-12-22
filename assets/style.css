@@ -12,13 +12,15 @@ tfoot td{position:sticky;bottom:0;background:#fff;border-bottom:0;padding:.6em 0
 .addnew{display:block;width:100%;background:#2563eb;color:#fff;border-radius:8px;padding:.8em;margin:.3em 0;
         font-size:1.1em;font-weight:bold;text-align:center;box-shadow:0 2px 6px #2563eb55}
 .addnew:hover{background:#1d4ed8}
-.adddrug dialog{width:min(30em,90vw)}  /* 这个药品不存在: pick its 种类 */
-/* IV: several drugs in one bottle (＋添加药剂) */
-.addmed{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:.1em .5em;font-size:13px;margin:0 0 0 .3em}
-tr:not(:has(.tick:checked)) .addmed,.member .addmed,.samebottle,.member select{display:none}
-.member .samebottle{display:inline;color:#047857;font-size:13px}
-.member td{background:#f0fdf4}.member td:nth-child(2)::before{content:"↳ ";color:#6b7280}
-tr.joining td{background:#fef9c3}
+.searchline{display:flex;gap:.5em;align-items:center}.searchline .search{flex:1;min-width:0}
+.adddrug{white-space:nowrap;font-size:13px;padding:.75em .8em;margin:0}
+/* IV: several drugs in one bottle: a 同瓶 bar on the left, one pale colour per bottle (paint() in app.js) */
+.samebottle,.member select{display:none}
+.bottle .samebottle{display:inline;font-size:13px}.bottle:not(.member) .samebottle small{display:none}
+.bottle td{background:var(--pale)}.member td:nth-child(2)::before{content:"↳ ";color:#6b7280}
+.bottle td:first-child{position:relative;padding-left:2em}
+.bottle td:first-child::before{content:"同瓶";writing-mode:vertical-rl;position:absolute;left:0;top:0;bottom:-1px;width:1.6em;
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:bold;background:var(--bar);color:#374151}
 .dname[draggable]{cursor:grab;display:inline-block}.dname[draggable]::before{content:"⠿ ";color:#9ca3af}  /* drag onto a ticked IV drug: 同瓶 */
 tr.dropinto td{background:#a7f3d0}
 .dname{cursor:pointer;user-select:none}.dname:hover{text-decoration:underline dotted}  /* double-click: edit the drug */
@@ -28,6 +30,10 @@ button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#25
 input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}
 .search{width:100%;padding:.6em}
 .qty,.count{width:6.5em}
+.dose{white-space:nowrap}.dose input{width:3.4em;padding:.25em .3em;font-size:14px}  /* a drug's 单位数 × 单位剂量 = 总量 */
+.lbl{display:block;font-size:11px;color:#9ca3af;line-height:1.3}  /* 剂量 | 溶媒, over the boxes of an IV drug */
+.pick td:has(>select){border-left:1px solid #d1d5db}.pick td>select{font-size:13px}
+.pick td:has(.dname){min-width:7em}
 label{display:block;margin:.5em 0}
 small{color:#6b7280}
 .tag{padding:.15em .6em;border-radius:1em;font-size:.85em;white-space:nowrap;color:#fff}
@@ -58,6 +64,10 @@ form.inline{display:inline}.weeks{width:4.5em;padding:.1em .3em}  /* 数据 近 
 .scroll{flex:1;overflow:auto;min-height:0;margin-top:.6em}
 iframe{flex:1;border:0;width:100%}
 .charts{display:grid;grid-template-columns:auto auto 1fr;gap:2em;align-items:start}
+.pages{display:grid}.pages>*{grid-area:1/1;min-width:0}.pages>[hidden]{display:grid;visibility:hidden}  /* same height, whichever shows */
+.people{grid-template-columns:3fr 1fr;align-items:end}.people svg{display:block;width:100%}
+.bar{fill:#3b82f6}g:hover>.bar{fill:#1d4ed8}
+.totals button{padding:.15em .7em;margin:0}.totals button:disabled{opacity:.35;cursor:default}
 .piebox{display:flex;flex-direction:column;align-items:center;gap:.4em}
 .pie{width:120px;height:120px;border-radius:50%}
 .legend{font-size:12px;display:grid;grid-template-columns:auto auto;gap:0 .8em}

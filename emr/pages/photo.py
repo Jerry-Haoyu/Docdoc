@@ -1,5 +1,5 @@
 """Photos from the doctor's phone (e.g. records from another hospital), attached to the 病史 open on the laptop."""
-from ..db import db
+from ..db import db, one
 from ..ui import esc, page
 
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/heic", "image/webp"}  # never serve uploaded SVG/HTML back as a page
@@ -39,16 +39,11 @@ def photos(q):  # GET /photos?v=: the 图片 section of a record (an iframe that
 
 
 def delete_photo(f):  # POST /photo/delete: really removed (unlike patients and 病史), as the confirm says; daily backups still have it
-    row = db.execute("SELECT visit_id FROM photo WHERE id=?", (int(f["id"]),)).fetchone()
-    if not row:
-        raise KeyError(f["id"])
+    vid, = one("SELECT visit_id FROM photo WHERE id=?", (int(f["id"]),))
     with db:
         db.execute("DELETE FROM photo WHERE id=?", (int(f["id"]),))
-    return f"/photos?v={row[0]}"
+    return f"/photos?v={vid}"
 
 
 def image(q):  # GET /img?id= -> (bytes, content type)
-    row = db.execute("SELECT data, mime FROM photo WHERE id=?", (int(q["id"]),)).fetchone()
-    if not row:
-        raise KeyError(q["id"])
-    return row
+    return one("SELECT data, mime FROM photo WHERE id=?", (int(q["id"]),))

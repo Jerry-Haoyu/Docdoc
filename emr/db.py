@@ -83,7 +83,7 @@ for table, column, decl in [
         # a prescription line's own copy of its unit, frozen with the price when the visit is paid (see RX_LINE), so editing
         # the drug later doesn't change a paid 病史 (filled in below for lines from before). rx.spec / spec_unit: old, as above
         ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
-        # IV: the drug whose bottle this one shares (put in with 添加药剂; same fluid and ml as it); NULL = a bottle of its own
+        # IV: the drug whose bottle this one shares (同瓶; same fluid and ml as it); NULL = a bottle of its own
         ("rx", "bottle", "INTEGER"),
         # A drug's amounts: 单位剂量 (dose) = how much of its unit one 单位 holds, e.g. 0.75 (g); 默认单位数 (count) = how many
         # 单位 a prescription fills in, e.g. 3; NULL = none. A prescription line's qty is the 总量 in the unit (2.25 g), and its
@@ -114,6 +114,18 @@ for table, column, decl in [
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
     db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
         WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")
+
+
+def one(sql, args):  # the row asked for; KeyError (-> 400) if there is none
+    row = db.execute(sql, args).fetchone()
+    if not row:
+        raise KeyError(args[-1])
+    return row
+
+
+def change(sql, args):  # an UPDATE of a row that must be there; likewise
+    if not db.execute(sql, args).rowcount:
+        raise KeyError(args[-1])
 
 
 def setting(key):  # "" if never set

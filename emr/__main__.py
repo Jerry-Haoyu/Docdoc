@@ -1,7 +1,7 @@
 """小诊所 EMR server (see README.md):   python3 -m emr     (real data in ~/小诊所数据; dummy data: EMR_DB=test.db python3 -m emr)
 Doctor: http://localhost/    Nurse: http://xiaoyiyuan.local/nurse    Doctor's phone: http://xiaoyiyuan.local/camera
 """
-import email, email.policy, os, signal, socket, sqlite3, subprocess, sys, threading
+import email, email.policy, os, signal, socket, sqlite3, subprocess, sys, threading, traceback
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -29,31 +29,38 @@ class Handler(BaseHTTPRequestHandler):
     # GET handlers return a page (str) or (bytes, content type); POST handlers return where to go next.
     def do_GET(self):
         url = urlparse(self.path)
-        self.route(GET, url.path, {k: v[0] for k, v in parse_qs(url.query).items()})
+        self.route(GET, url.path, lambda: {k: v[0] for k, v in parse_qs(url.query).items()})
 
     def do_POST(self):
-        size = int(self.headers.get("Content-Length", 0))
-        if size > MAX_UPLOAD:
+        size = self.headers.get("Content-Length", "0")
+        if not size.isdecimal() or int(size) > MAX_UPLOAD:
             return self.send_error(413)
-        body, ctype = self.rfile.read(size), self.headers.get("Content-Type", "")
+        body = self.rfile.read(int(size))
+        self.route(POST, self.path, lambda: self.form(body, self.headers.get("Content-Type", "")))
+
+    def form(self, body, ctype):
         if ctype.startswith("multipart/form-data"):  # file upload -> {field name: [(bytes, content type), ...]}
             msg = email.message_from_bytes(f"Content-Type: {ctype}\r\n\r\n".encode() + body, policy=email.policy.HTTP)
             form = {}
             for part in msg.iter_parts():
                 form.setdefault(part.get_param("name", header="content-disposition"), []).append(
                     (part.get_payload(decode=True), part.get_content_type()))
-        else:
-            form = {k: v[0] for k, v in parse_qs(body.decode()).items()}
-        self.route(POST, self.path, form)
+            return form
+        return {k: v[0] for k, v in parse_qs(body.decode()).items()}
 
-    def route(self, table, path, form):
+    def route(self, table, path, read):  # read(): the fields sent; one left empty is not in there at all
         if path not in table:
             return self.send_error(404)
         try:
             with LOCK:
-                out = table[path](form)
-        except (KeyError, ValueError, sqlite3.IntegrityError) as e:
-            return self.send_error(400, explain=str(e))  # explain goes in the page body, which can be Chinese
+                out = table[path](read())
+        except KeyError as e:
+            return self.send_error(400, explain=f"缺少或找不到：{e}")  # explain goes in the page body, which can be Chinese
+        except (ValueError, OverflowError, sqlite3.IntegrityError) as e:
+            return self.send_error(400, explain=str(e))
+        except Exception:  # a bug: details in emr.log, and still an answer; nothing half-saved (`with db:` undoes it)
+            traceback.print_exc()
+            return self.send_error(500, explain="程序出错，没有保存。请返回重试。")
         if table is POST:  # redirect after POST so refresh doesn't resubmit
             self.send_response(303)
             self.send_header("Location", out)

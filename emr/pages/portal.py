@@ -1,4 +1,4 @@
-"""Main portal (doctor's Mac). Left: data (近 [n] 周), drugs and 联合用药, settings / 文档. Right: patient search, nurse station."""
+"""Main portal (doctor's Mac). Left: data (近 [n] 周; two pages, ‹ ›), drugs and 联合用药, settings / 文档. Right: patient search, nurse station."""
 from collections import Counter
 from datetime import date, timedelta
 
@@ -8,6 +8,7 @@ from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
 from . import photo
 from .nurse import iv_queue
+
 
 def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the last 7 × weeks days, today included,
     # and nothing after today (a clock once set ahead): the weekly chart has no slot for it
@@ -51,17 +52,40 @@ def weekly(weeks):  # line chart: visits per week, oldest week first
     return f'<div><small>{key}</small>{svg}</div>'
 
 
-def count(table):
-    return db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+def bars(title, labels, counts, ticks, step, missing):
+    """Bar chart of a distribution: one bar per label, as high as its share of the people counted (hover: the numbers)."""
+    total = sum(counts)
+    top = max(counts) / total if total else 1  # the highest bar fills the chart
+    w, h = step * len(labels), 160
+    marks = "".join(f'<g><title>{label}：{n / total:.1%}（{n} 人）</title><rect x={k * step} y=0 width={step} height={h} fill=transparent />'
+                    f'<rect class=bar x={k * step + step * .1:.1f} y={h - n * h / total / top:.1f} width={step * .8:.1f} height={n * h / total / top:.1f} /></g>'
+                    for k, (label, n) in enumerate(zip(labels, counts)) if n)
+    axis = "".join(f"<text x={(k + .5) * step:.1f} y={h + 13}>{text}</text>" for k, text in ticks)
+    scale = f"<text x=-4 y=4 text-anchor=end>{top * 100:.3g}%</text><text x=-4 y={h} text-anchor=end>0%</text>" if total else f"<text x={w / 2} y={h / 2}>暂无数据</text>"
+    return (f'<div><small>{title}（{total} 人{f"，另 {missing} 人未填写" if missing else ""}）</small>'
+            f'<svg viewBox="-32 -8 {w + 44} {h + 26}" font-size=10 text-anchor=middle><path d="M0 0H{w}M0 {h // 2}H{w}" stroke=#e5e7eb />'
+            f'{marks}<path d="M0 {h}H{w}" stroke=#9ca3af />{scale}{axis}</svg></div>')
 
 
-def portal(q):  # ?weeks=: the data panel's window, remembered for next time
+def people(weeks):  # the data panel's second page: 年龄 and 性别 of the patients seen in the window, each counted once
+    seen = db.execute(f"SELECT dob, sex FROM patient WHERE NOT deleted AND id IN (SELECT patient_id FROM visit WHERE {since(weeks)})").fetchall()
+    ages = Counter(min(max(age(dob), 0), 100) for dob, _ in seen if dob)  # over 100 counts as 100
+    sexes = Counter(sex for _, sex in seen)
+    return bars("年龄分布 · 概率", [f"{a} 岁" for a in range(101)], [ages[a] for a in range(101)], [(a, a) for a in range(0, 101, 10)], 5,
+                len(seen) - sum(ages.values())) + \
+        bars("性别分布 · 概率", ["男", "女"], [sexes["男"], sexes["女"]],
+             [(k, f"{x} {sexes[x] / (sexes['男'] + sexes['女'] or 1):.0%}") for k, x in enumerate("男女")], 60, len(seen) - sexes["男"] - sexes["女"])
+
+
+def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?page=2: its second page (kept when weeks changes)
     if "weeks" in q:
         if not 1 <= int(q["weeks"]) <= 520:
             raise ValueError("近几周：1–520")
         with db:
             db.execute("INSERT OR REPLACE INTO setting VALUES('data_weeks', ?)", (str(int(q["weeks"])),))
-    weeks = int(setting("data_weeks") or 8)
+    weeks, second = int(setting("data_weeks") or 8), q.get("page") == "2"
+    total_patients, total_visits = db.execute("""SELECT (SELECT COUNT(*) FROM patient WHERE NOT deleted),
+        (SELECT COUNT(*) FROM visit WHERE NOT deleted)""").fetchone()
     photo.open_visit = None  # no 病史 on screen: the phone shows 请先在电脑上打开一个病史
     patients = db.execute("""SELECT p.id, p.name, p.sex, p.dob, v.created, v.iv_sent, v.iv_done, v.paid FROM patient p
         LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND NOT deleted ORDER BY created DESC LIMIT 1)
@@ -77,9 +101,11 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time
     show = "onclick=\"document.getElementById('{}').showModal()\""
     return page(f'''<div class=portal><div class=col>
 <div class="block data"><h3>数据 <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
-    onchange="this.form.requestSubmit()"> 周</small></form></h3>
-  <div class=charts>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
-  <div class=totals>病人总数 <b>{count("patient WHERE NOT deleted")}</b>　病史总数 <b>{count("visit WHERE NOT deleted")}</b></div></div>
+    onchange="this.form.requestSubmit()"> 周</small><input type=hidden name=page value={2 if second else 1}></form></h3>
+  <div class=pages><div class=charts{" hidden" if second else ""}>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
+  <div class="charts people"{"" if second else " hidden"}>{people(weeks)}</div></div>
+  <div class=totals>病人总数 <b>{total_patients}</b>　病史总数 <b>{total_visits}</b>　<button class=gray onclick="turn(this)" title="上一页" aria-label="上一页"{"" if second else " disabled"}>&lt;</button>
+    <button class=gray onclick="turn(this)" title="下一页" aria-label="下一页"{" disabled" if second else ""}>&gt;</button></div></div>
 <div class=block>
   <div class=head><h3><a href="/drugs">💊 药品 ›</a></h3><button {show.format("newdrug")}>+ 新增药品</button></div>
   {search_box("drugs", "drows", "查询药品：名字 / 厂商 / 拼音", drop=True)}

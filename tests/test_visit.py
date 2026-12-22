@@ -25,7 +25,7 @@ save_visit({"id": "1", "v": "1", "t1": "on", "q1": "3", "t2": "on", "q2": "12"})
 assert lines() == [(1, 3, 99, None, None), (2, 12, 1, None, None)]
 # the bill follows the drug's price until paid (a price set after prescribing, e.g. for a drug quick-added at ¥0, counts) ...
 from emr.pages.patient import visit_card
-card1 = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id = 1").fetchone())
+card1 = lambda: visit_card(1)
 db.execute("UPDATE drug SET price = 20 WHERE id = 1")  # changed again, 病史 not saved again
 assert "现金结账 ¥72.00" in card1()  # 头孢 3 × ¥20 + 布洛芬 12 × ¥1
 pay({"v": "1", "method": "0"})
@@ -53,7 +53,7 @@ from emr.pages.patient import patient_page
 save_drug({"name": "头孢呋辛", "route": "静脉注射", "unit": "g", "price": "8"})
 cef = db.execute("SELECT id FROM drug WHERE name = '头孢呋辛'").fetchone()[0]
 v4 = int(save_visit({"id": "1", f"t{cef}": "on", f"q{cef}": "3"}).split("v=")[1])
-card4 = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (v4,)).fetchone())
+card4 = lambda: visit_card(v4)
 assert "<td>3g<td>" in card4()
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})  # the name, double-clicked, opens the editor with the drug's settings
 assert 'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-per="" data-count=""' in html
@@ -61,14 +61,30 @@ assert f"name=n{cef}" not in html  # no 单位剂量: only the 总量
 assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3"}) == f"/drug/row?id={cef}&fluids=1"
 assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 8)
 row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 3 × 0.75g = 2.25g
-assert 'data-per="0.75" data-count="3"' in row and 'value="3"> × 0.75g = ' in row and 'placeholder="总量" value="2.25"' in row
+assert 'data-per="0.75" data-count="3"' in row and 'value="3"> × <input class=per ' in row and 'value="0.75">g = ' in row and 'placeholder="总量" value="2.25"' in row
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4", f"q{cef}": "99"})  # counted: 单位数 × 单位剂量 (q ignored)
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
 assert "<td>4 × 0.75g = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per g: 3g × ¥8
 assert "头孢呋辛 4 × 0.75g = 3g" in iv_lines(v4)  # the nurse sees the same
-assert 'value="4"> × 0.75g' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
+assert 'value="4"> × <input class=per ' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"q{cef}": "2"})  # the 总量 typed in
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (2, None) and "<td>2g<td>" in card4()
+# 单位剂量 changed for this prescription only: the drug keeps its own
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": "0.5"})
+assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (1, 0.5) and "<td>2 × 0.5g = 1g<td>" in card4()
+assert db.execute("SELECT dose FROM drug WHERE id=?", (cef,)).fetchone() == (0.75,) and "2 × 0.5g = 1g" in iv_lines(v4)
+html = patient_page({"id": "1", "v": str(v4), "edit": "1"})
+assert 'value="0.5">g = ' in html.split("<dialog id=edit>")[1] and 'value="0.75">g = ' in html.split("<dialog id=edit>")[0]  # 新增病史: the drug's
+for bad in ("0", "-1", "nan", "inf", "abc"):
+    try:
+        save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": bad})
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+db.execute("UPDATE drug SET maker = '<厂>' WHERE id=?", (cef,))  # 厂商: in the record, for the nurse, and in the pickers
+assert "头孢呋辛 <small>&lt;厂&gt;</small>" in card4() and "头孢呋辛（&lt;厂&gt;） 2 × 0.5g" in iv_lines(v4)
+assert "<br><small>&lt;厂&gt;</small>" in drug_row_page({"id": str(cef), "fluids": "1"})
+db.execute("UPDATE drug SET maker = NULL WHERE id=?", (cef,))
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})
 pay({"v": str(v4), "method": "1"})
 save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "mg", "dose": "1.5", "price": "30"})  # changed after paying
@@ -91,7 +107,7 @@ try:  # 单位数 must be above 0 too
 except ValueError:
     pass
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v4,))  # out of the way of the checks below
-# IV: several drugs in one bottle (添加药剂: b<id> = the drug whose bottle it shares), sharing that drug's fluid
+# IV: several drugs in one bottle (同瓶: b<id> = the drug whose bottle it shares), sharing that drug's fluid
 with db:
     db.execute("INSERT INTO drug(id, name, unit, route, price) VALUES(31, '地塞米松', 'mg', 1, 1), (32, '维生素C', 'g', 1, 2), (33, '利巴韦林', '支', 1, 3)")
 bv = int(save_visit({"id": "1", "t1": "on", "q1": "2", "f1": "0", "m1": "250",
@@ -102,7 +118,7 @@ assert db.execute("SELECT drug_id, fluid, fluid_ml, bottle FROM rx WHERE visit_i
     [(1, 0, 250, None), (31, 0, 250, 1), (32, 0, 250, 1), (33, 1, 100, None)]
 from emr.pages.nurse import iv_lines
 assert iv_lines(bv) == "头孢 2g + 地塞米松 5mg + 维生素C 1g + 0.9%氯化钠 250ml<br>利巴韦林 1支 + 5%葡萄糖 100ml"  # one line per bottle
-cardb = visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (bv,)).fetchone())
+cardb = visit_card(bv)
 assert "<tr><td>头孢<td>2g<td>0.9%氯化钠<td>250ml" in cardb and "<tr><td>↳ 地塞米松<td>5mg<td colspan=2><small>↑ 同瓶</small>" in cardb
 html = patient_page({"id": "1", "v": str(bv), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: still together
 assert "<tr data-id=31 data-bottle=1 class=member>" in html and "<input type=hidden name=b31 value=1>" in html
@@ -137,7 +153,7 @@ with db:
     db.execute("UPDATE combo SET price = 200 WHERE id = 2")
     db.execute("INSERT INTO combo_drug VALUES(1, 1, 2), (2, 2, 6)")
 v2 = int(save_visit({"id": "1", "c1": "on", "t1": "on", "q1": "2", "c2": "on", "t2": "on", "q2": "6"}).split("v=")[1])
-card = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (v2,)).fetchone())
+card = lambda: visit_card(v2)
 assert "结账 ¥413.00" in card() and "含于联合用药" in card()  # 头孢 2 × ¥99 + 操作费 15 + 牙1 ¥200 (布洛芬 included)
 assert 'name=c2 onchange="combo(this)" data-fill="[[2, 6.0]]" checked' in patient_page({"id": "1", "v": str(v2), "edit": "1"})  # still ticked
 db.execute("UPDATE combo SET price = 300 WHERE id = 2")
@@ -252,4 +268,9 @@ for bad in ({"name": "x", "age": "-1"}, {"name": "x", "age": "200"}, {"name": "x
         raise AssertionError(bad)
     except ValueError:
         pass
+# a timeline box shows the 诊断, wherever it is in the note
+from emr.pages.patient import preview
+assert preview("主诉：咳嗽3天伴发热\n\n体格检查：咽红，双肺呼吸音清\n\n诊断：上感\n支气管炎") == "上感 支气管炎"
+assert preview("主诉：咳嗽\n诊断：上感\n体格检查：咽红") == "上感"  # the old order
+assert preview("主诉：咳嗽\n\n体格检查：\n\n诊断：") == "主诉：咳嗽 体格检查： 诊断：" and preview("随便写的") == "随便写的" and preview("") == ""
 print("ok")

@@ -1,4 +1,4 @@
-"""Make a dummy database:  python3 -m scripts.seed (deletes and rebuilds test.db; the app uses test.db by default)"""
+"""Make a dummy database:  python3 -m scripts.seed (deletes and rebuilds test.db; run the app on it with EMR_DB=test.db)"""
 import datetime as dt, os, random
 
 if os.path.exists("test.db"):

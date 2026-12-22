@@ -11,41 +11,58 @@ async function filter(input) {
   const kept = tbody.all.filter(row => row.querySelector('.tick:checked') && !rows.includes(row));  // ticked rows stay, on top
   for (const row of tbody.all) row.hidden = true;
   for (const row of [...kept, ...rows]) { row.hidden = false; tbody.append(row); }
-  for (const m of tbody.querySelectorAll('tr[data-bottle]')) seat(m);  // a shared bottle stays together
-  const add = input.parentNode.querySelector('.adddrug');
-  if (add) missing(add, q, ids);
+  seatAll(tbody);  // a shared bottle stays together
 }
-// Drug pickers (pages/rx.py adder): when no drug at all matches what was typed (a 联合用药 may), offer to add it as one.
-function missing(add, q, ids) {
-  add.hidden = !q || ids.some(id => typeof id === 'number');  // drug ids are numbers, 联合用药 'c<id>'
-  for (const b of add.querySelectorAll('b')) b.textContent = q;
-}
-function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page), on top of the picker for its 种类
-  const tbody = document.getElementById(prefix + {口服: 'oral', 静脉注射: 'iv', 外用: 'ext'}[route]);
-  tbody.insertAdjacentHTML('afterbegin', html);
-  const row = tbody.firstElementChild;
-  if (tbody.all) tbody.all.unshift(row);
-  joinMaybe(row);  // added while a bottle is being filled: it goes in
-  return row;
-}
-// ➕未找到需要的药物？添加, above the pickers of a 病史 dialog (prefix: which one): the full 新增药品 board on top of it
-function openDrug(prefix) {
-  const dialog = document.getElementById('newdrug');
-  dialog.dataset.prefix = prefix;
+// ➕未找到需要的药物？添加, next to a drug picker's search box: the full 新增药品 board, on top of whatever is open, with the
+// picker's 种类 and what was typed in the search filled in. Always offered: the same drug may come from another 厂商.
+function openDrug(button, prefix, route, fluids) {
+  const dialog = document.getElementById('newdrug'), form = dialog.querySelector('form');
+  form.reset();
+  form.elements.route.value = route;
+  form.elements.name.value = button.parentNode.querySelector('.search').value.trim();
+  Object.assign(dialog.dataset, {prefix, fluids});
+  dialog.onclose = () => { delete dialog.dataset.prefix; form.reset(); };  // the home page's own 新增药品 button opens it too
   dialog.showModal();
+  form.elements[form.elements.name.value ? 'maker' : 'name'].focus();
 }
-async function createDrug(e) {  // its 添加
+function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page), ticked, on top of the picker for its 种类
+  const kind = {口服: 'oral', 静脉注射: 'iv', 外用: 'ext'}[route], id = html.match(/data-id=(\d+)/)[1];
+  let mine;
+  for (const tbody of document.querySelectorAll(`tbody[id$="${kind}"]`)) {  // 新增病史 and 修改病史 can both be on the page
+    let row = tbody.querySelector(`tr[data-id="${id}"]`);
+    const isNew = !row, box = () => row.querySelector('.tick');
+    if (isNew) {
+      tbody.insertAdjacentHTML('afterbegin', html);
+      row = tbody.firstElementChild;
+      if (tbody.all) tbody.all.unshift(row);
+    }
+    if (tbody.id === prefix + kind) {
+      mine = row;
+      row.hidden = false;
+      tbody.prepend(row);
+      if (!box().checked) { box().checked = true; tick(box()); }
+    } else if (isNew) {  // there it can only be searched for
+      box().checked = false;
+      tick(box());
+      for (const n of row.querySelectorAll('.qty, .count')) n.value = '';
+      row.hidden = true;
+    }
+    seatAll(tbody);
+  }
+  return mine;
+}
+async function createDrug(e) {  // the board's 添加
+  const form = e.target, dialog = form.closest('dialog'), button = form.querySelector('.big'), {prefix, fluids} = dialog.dataset;
+  if (!prefix) return;  // not opened from a picker: an ordinary form
   e.preventDefault();  // stay here: the 病史 underneath is not saved yet
-  const form = e.target, dialog = form.closest('dialog'), button = form.querySelector('.big');
   button.disabled = true;  // one click, one drug
   try {
     const body = new URLSearchParams(new FormData(form));
-    body.set('fluids', 1);  // answer with the row
+    body.set('fluids', fluids);  // answer with the row
     const r = await fetch('/drug', {method: 'POST', body});
     if (!r.ok) throw r.status === 400 ? '请检查填写的数字（单位剂量和默认单位数须大于 0）' : r.status;
-    const row = addRow(dialog.dataset.prefix, body.get('route'), await r.text());
+    const row = addRow(prefix, body.get('route'), await r.text());
     dialog.close();
-    form.reset();
     row.scrollIntoView({block: 'nearest'});
     row.querySelector('.count, .qty').focus();
   } catch (err) {
@@ -54,65 +71,53 @@ async function createDrug(e) {  // its 添加
     button.disabled = false;
   }
 }
-async function newDrug(button) {  // its 种类 picked: make the drug (name only), then add it to its picker, ticked
-  const add = button.closest('.adddrug'), input = add.parentNode.querySelector('.search');
-  const unit = add.querySelector('.dunit'), per = add.querySelector('.ddose'), count = add.querySelector('.dcount');
-  if (!per.reportValidity() || !count.reportValidity()) return;
-  button.disabled = true;  // one click, one drug
-  try {
-    const r = await fetch('/drug', {method: 'POST', body: new URLSearchParams(
-      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), dose: per.value, count: count.value})});
-    if (!r.ok) throw r.status === 400 ? '请检查单位剂量和默认单位数（大于 0 的数）' : r.status;
-    const row = addRow(add.dataset.prefix, button.textContent, await r.text());
-    button.closest('dialog').close();
-    add.hidden = true;
-    unit.value = per.value = count.value = '';
-    row.querySelector('.count, .qty').focus();
-  } catch (e) {
-    alert('添加失败：' + e);
-  } finally {
-    button.disabled = false;
+// 同瓶, several IV drugs in one bottle: the bottle's first drug has its fluid; the others (members) sit right under it, sharing
+// it (form field b<id> = the first's id). paint() marks them all with a 同瓶 bar and one pale colour per bottle.
+const BOTTLES = [['#fef9e7', '#fcd34d'], ['#ecfdf5', '#6ee7b7'], ['#fdf2f8', '#f9a8d4'], ['#f5f3ff', '#c4b5fd'], ['#fff4ed', '#fdba74']];  // row, bar
+const members = head => [...head.parentNode.querySelectorAll(`tr[data-bottle="${head.dataset.id}"]`)];
+function paint(tbody) {
+  let n = 0;
+  for (const r of tbody.querySelectorAll('tr.bottle')) r.classList.remove('bottle');
+  for (const head of tbody.querySelectorAll('tr:not([data-bottle])')) {
+    const others = members(head);
+    if (!others.length) continue;
+    const [pale, bar] = BOTTLES[n++ % BOTTLES.length];
+    for (const r of [head, ...others]) {
+      r.classList.add('bottle');
+      r.style.setProperty('--pale', pale);
+      r.style.setProperty('--bar', bar);
+    }
   }
 }
-// IV, several drugs in one bottle: ＋添加药剂 on a ticked IV drug marks its bottle as being filled; IV drugs ticked (or
-// typed, or added) while it is, go in: indented under it, sharing its fluid (form field b<id> = its id). Click again: done.
-function joinStart(button) {
-  const head = button.closest('tr'), tbody = head.parentNode, on = tbody.joining !== head;
-  joinEnd(tbody);
-  if (!on) return;
-  tbody.joining = head;
-  head.classList.add('joining');
-  button.textContent = '✓ 完成';
-  const search = document.querySelector(`[data-tbody="${tbody.id}"]`);
-  search.placeholder = `🔍 加入「${head.querySelector('.dname').dataset.name}」这一瓶：搜索并勾选药品`;
-  search.focus();
-}
-function joinEnd(tbody) {  // no bottle being filled any more
-  if (!tbody.joining) return;
-  tbody.joining.classList.remove('joining');
-  tbody.joining.querySelector('.addmed').textContent = '＋添加药剂';
-  tbody.joining = null;
-  document.querySelector(`[data-tbody="${tbody.id}"]`).placeholder = '🔍 静脉注射用药';
-}
-function joinMaybe(el) {  // a row just ticked: into the bottle being filled, if any
-  const row = el.closest('tr'), head = row.parentNode.joining;
-  if (head && head !== row && head.isConnected && head.querySelector('.tick').checked && row.querySelector('.tick').checked
-      && row.dataset.bottle !== head.dataset.id && row.querySelector('.addmed')) join(row, head);
-}
-function join(row, head) {
-  for (const m of row.parentNode.querySelectorAll(`tr[data-bottle="${row.dataset.id}"]`)) join(m, head);  // its own bottle comes along
-  leave(row);
+function setBottle(row, head) {  // head: a row, or null = a bottle of its own
+  row.querySelector(`[name="b${row.dataset.id}"]`)?.remove();
+  row.classList.toggle('member', !!head);
+  if (!head) return void delete row.dataset.bottle;
   row.dataset.bottle = head.dataset.id;
-  row.classList.add('member');
   const b = Object.assign(document.createElement('input'), {type: 'hidden', name: 'b' + row.dataset.id, value: head.dataset.id});
   row.querySelector('.samebottle').append(b);
-  seat(row);
 }
-function leave(row) {  // back to a bottle of its own
-  if (!row.dataset.bottle) return;
-  delete row.dataset.bottle;
-  row.classList.remove('member');
-  row.querySelector(`[name="b${row.dataset.id}"]`)?.remove();
+function join(row, head) {
+  for (const m of members(row)) join(m, head);  // its own bottle comes along
+  leave(row);
+  setBottle(row, head);
+  seat(row);
+  paint(row.parentNode);
+}
+function leave(row) {  // 移出 (or unticked): back to a bottle of its own; the others stay together, with their fluid
+  if (row.dataset.bottle) {
+    const last = [...row.parentNode.querySelectorAll(`tr[data-bottle="${row.dataset.bottle}"]`)].pop();
+    if (last !== row) last.after(row);  // out from between them
+    setBottle(row, null);
+  } else {
+    const [next, ...rest] = members(row);
+    if (!next) return;
+    for (const k of ['f', 'm'])  // the next drug is the bottle's first now: the fluid is on it
+      next.querySelector(`[name=${k}${next.dataset.id}]`).value = row.querySelector(`[name=${k}${row.dataset.id}]`).value;
+    setBottle(next, null);
+    for (const m of rest) setBottle(m, next);
+  }
+  paint(row.parentNode);
 }
 function seat(row) {  // right under its bottle's first drug and the others already in it
   const head = row.parentNode.querySelector(`tr[data-id="${row.dataset.bottle}"]`);
@@ -122,12 +127,16 @@ function seat(row) {  // right under its bottle's first drug and the others alre
     last = last.nextElementSibling;
   last.after(row);
 }
-document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('tr[data-bottle]').forEach(seat));  // as saved
+function seatAll(tbody) {  // after rows were moved or added
+  for (const m of tbody.querySelectorAll('tr[data-bottle]')) seat(m);
+  paint(tbody);
+}
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.pick tbody').forEach(seatAll));  // as saved
 // 同瓶 by dragging: an IV drug's name dropped on a ticked IV drug goes into that one's bottle (ticked too, if it wasn't).
 let dragged = null;  // the row being dragged
 function bottleAt(e) {  // the first drug of the bottle under the mouse, if the dragged drug can go in
   const over = dragged && e.target.closest?.('tr');
-  if (!over || over.parentNode !== dragged.parentNode || !over.querySelector('.addmed') || !over.querySelector('.tick').checked) return null;
+  if (!over || over.parentNode !== dragged.parentNode || !over.querySelector('.samebottle') || !over.querySelector('.tick').checked) return null;
   const head = over.dataset.bottle ? over.parentNode.querySelector(`tr[data-id="${over.dataset.bottle}"]`) : over;
   return head === dragged || dragged.dataset.bottle === head.dataset.id ? null : head;  // null: already the same bottle
 }
@@ -154,7 +163,6 @@ document.addEventListener('drop', e => {
   e.preventDefault();  // never types the name into a box
   if (!head) return;
   const box = row.querySelector('.tick');
-  if (row.parentNode.joining === row) joinEnd(row.parentNode);  // no longer a bottle of its own to fill
   join(row, head);
   if (!box.checked) { box.checked = true; tick(box); }  // fills in its 默认单位数, or asks for the amount
 });
@@ -188,15 +196,18 @@ function editDrug(name) {
       const was = [...row.querySelectorAll('input, select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
       row.insertAdjacentHTML('afterend', await r.text());
       const fresh = row.nextElementSibling, tbody = row.parentNode, bottle = row.dataset.bottle;
-      for (const [n, v] of was) { const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v; }
+      for (const [n, v] of was) {
+        if (n === 'd' + row.dataset.id && +f('dose').value !== +d.per) continue;  // 单位剂量 just changed: the new one
+        const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v;
+      }
       const box = fresh.querySelector('.tick');
       fresh.querySelector('.qty').required = box.checked;
       const n = fresh.querySelector('.count');
       if (n?.value) counted(n);  // 单位数 kept: 总量 by the new 单位剂量
       if (tbody.all) tbody.all[tbody.all.indexOf(row)] = fresh;
-      if (tbody.joining === row) joinEnd(tbody);
       row.remove();
       if (bottle) join(fresh, tbody.querySelector(`tr[data-id="${bottle}"]`));  // still in the same bottle
+      seatAll(tbody);
       dialog.close();
     } catch (e) {
       alert('保存失败：' + e);
@@ -205,6 +216,14 @@ function editDrug(name) {
   };
   document.body.append(dialog);
   dialog.showModal();
+}
+// Home page, 数据: < and > swap its two pages
+function turn(button) {
+  const data = button.closest('.data');
+  for (const el of data.querySelectorAll('.pages > *')) el.hidden = !el.hidden;
+  for (const b of data.querySelectorAll('.totals button')) b.disabled = !b.disabled;
+  const page = data.querySelector('[name=page]');  // changing 周 stays on this page
+  page.value = 3 - page.value;
 }
 // Home page: 未找到？点击添加新病人 takes a Chinese name typed in the patient search along to the new-patient form
 function newPatient(link) {
@@ -275,10 +294,7 @@ function tick(box) {
   amount.required = box.checked;
   if (!box.checked) {
     amount.setCustomValidity('');  // an unticked row is not prescribed, whatever its amount
-    const row = box.closest('tr');
-    if (row.parentNode.joining === row) joinEnd(row.parentNode);  // its bottle was being filled: not any more
-    leave(row);  // out of any shared bottle, and its own bottle's other drugs get theirs back
-    for (const m of row.parentNode.querySelectorAll(`tr[data-bottle="${row.dataset.id}"]`)) leave(m);
+    leave(box.closest('tr'));  // out of any shared bottle
   }
   if (box.checked && !amount.value) {  // its 默认单位数, if it has one
     const row = box.closest('tr'), n = row.querySelector('.count'), count = row.dataset.count;
@@ -287,19 +303,19 @@ function tick(box) {
     else (n || amount).focus();
   }
 }
-function counted(n) {  // 单位数 typed: 总量 = 单位数 × 单位剂量
-  const amount = n.closest('tr').querySelector('.qty');
-  amount.value = n.value === '' ? '' : +(n.value * n.dataset.per).toFixed(6);
+function counted(el) {  // 单位数 or 单位剂量 typed: 总量 = 单位数 × 单位剂量
+  const row = el.closest('tr'), amount = row.querySelector('.qty'), n = row.querySelector('.count'), per = row.querySelector('.per');
+  if (n.value === '' && el === per) return;  // the 总量 was typed in, or nothing yet
+  amount.value = n.value === '' || per.value === '' ? '' : +(n.value * per.value).toFixed(6);
+  if (n.value !== '' && per.value === '') return;  // being retyped: still prescribed, and the empty 总量 can't be saved
   typed(amount);
 }
 function typed(amount, direct) {  // typing a quantity ticks the row; clearing it unticks. direct: the 总量 typed in, not counted
   const count = direct && amount.closest('tr').querySelector('.count');
   if (count) count.value = '';
   const box = amount.closest('tr').querySelector('.tick');
-  const was = box.checked;
   box.checked = amount.value !== '';
   amount.required = box.checked;
-  if (box.checked && !was) joinMaybe(box);
   amount.setCustomValidity(amount.dataset.positive && amount.value !== '' && +amount.value <= 0 ? '数量须大于 0' : '');
 }
 function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers
@@ -319,6 +335,7 @@ function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in t
     }
     tick(t);
   }
+  for (const tbody of form.querySelectorAll('.pick tbody')) seatAll(tbody);  // rows were moved: bottles back together
 }
 function node(link, e) {  // timeline: click = view that 病史, double click = edit it
   e.preventDefault();

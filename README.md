@@ -19,7 +19,7 @@ On an iPhone, open the page in Safari → Share → 添加到主屏幕 to get an
 **Mac app:** `sh scripts/make_app.sh` builds `小诊所.app`. Double-clicking it restarts the server with the code in this
 folder and opens the browser, so it always runs the latest code. Rebuild it only if this folder moves.
 
-**Tests:** `.venv/bin/python3 -m tests.test_search`, `tests.test_visit`, `tests.test_drug`, `tests.test_nurse`, `tests.test_backup` and `tests.test_settings` (same way)
+**Tests:** `.venv/bin/python3 -m tests` runs them all; one alone: `.venv/bin/python3 -m tests.test_visit`
 
 ## New machine
 

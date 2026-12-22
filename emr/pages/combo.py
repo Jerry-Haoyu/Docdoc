@@ -2,8 +2,9 @@
 Each is in a group (设置 → 联合用药分类; 炎🔥 and 牙🦷 to start) and priced one of two ways, chosen in its form:
 药价合计 + 操作费 (fee), or a 自定价 (price) that covers its drugs. /combos lists them by group; the 新增联合模式 dialog
 adds one; /combo?id= edits or deletes it."""
-from ..db import combo_total, db
+from ..db import change, combo_total, db, one
 from ..ui import esc, num, options, page
+from .drug import new_drug_dialog
 from .rx import drug_pickers, ticked_drugs
 
 
@@ -44,20 +45,18 @@ def combos_page(q):  # GET /combos: one card per group; combos in no group (or a
     cards = "".join(f'<div class=card><h3>{esc(title)}</h3><table>{rows.get(g) or "<tr><td><small>暂无</small>"}</table></div>'
                     for g, title in groups + [(None, "未分类")] if g is not None or None in rows)
     return page(f'''<a href="/">← 首页</a><div class=head><h2>💊💊 联合用药</h2>
-        <button onclick="document.getElementById('newcombo').showModal()">+ 新增联合模式</button></div>{cards}{new_combo_dialog()}''')
+        <button onclick="document.getElementById('newcombo').showModal()">+ 新增联合模式</button></div>{cards}{new_combo_dialog()}{new_drug_dialog()}''')
 
 
 def combo_page(q):  # GET /combo?id=
     cid = int(q["id"])
-    row = db.execute("SELECT name, group_id, price, fee FROM combo WHERE id=?", (cid,)).fetchone()
-    if not row:
-        raise KeyError(cid)
-    chosen = {d: (qt, None, None) for d, qt in db.execute("SELECT drug_id, qty FROM combo_drug WHERE combo_id=?", (cid,))}
-    return page(f'<a href="/combos">← 联合用药</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen, *row[1:])}</div>')
+    row = one("SELECT name, group_id, price, fee FROM combo WHERE id=?", (cid,))
+    chosen = {d: (qt, None, None, None, None) for d, qt in db.execute("SELECT drug_id, qty FROM combo_drug WHERE combo_id=?", (cid,))}
+    return page(f'<a href="/combos">← 联合用药</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen, *row[1:])}</div>{new_drug_dialog()}')
 
 
 def save_combo(f):  # POST /combo: new (no id) or changed
-    lines = [(did, qty) for did, _, qty, *_ in ticked_drugs(f)]
+    lines = [(d["id"], d["qty"]) for d in ticked_drugs(f)]
     if not lines:
         raise ValueError("联合用药至少要有一种药")
     group = int(f["group"]) if f.get("group") else None
@@ -70,8 +69,7 @@ def save_combo(f):  # POST /combo: new (no id) or changed
     with db:
         if "id" in f:
             cid = int(f["id"])
-            if not db.execute("UPDATE combo SET name=?, group_id=?, price=?, fee=? WHERE id=?", (*vals, cid)).rowcount:
-                raise KeyError(cid)
+            change("UPDATE combo SET name=?, group_id=?, price=?, fee=? WHERE id=?", (*vals, cid))
             db.execute("DELETE FROM combo_drug WHERE combo_id=?", (cid,))
         else:
             cid = db.execute("INSERT INTO combo(name, group_id, price, fee) VALUES(?,?,?,?)", vals).lastrowid

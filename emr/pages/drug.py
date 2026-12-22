@@ -1,14 +1,16 @@
 """Drugs: the 新增药品 dialog (opened from the portal, /drugs and the 病史 dialog), the list by 种类 (/drugs), the edit page, and delete."""
-from ..db import ROUTES, db
+from ..db import ROUTES, change, db, one
 from ..ui import dose, esc, num, options, page
-from .rx import AMOUNT_HINT, drug_row
+from .rx import drug_row
+
+AMOUNT_HINT = "<small>开处方时：单位数 × 单位剂量 = 总量，如 3 × 0.75g = 2.25g（勾选时单位数填入默认单位数）；也可以直接填总量</small>"
 
 
-def new_drug_dialog(rx=False):
-    """种类 and 名字 are required; the gray boxes are optional. rx=True: opened from a 病史 dialog (openDrug() in app.js), which stays
-    open: createDrug() saves the drug and puts it, ticked, in that dialog's picker for its 种类."""
+def new_drug_dialog():
+    """种类 and 名字 are required; the gray boxes are optional. Opened from a drug picker (openDrug() in app.js), createDrug() saves
+    the drug without leaving the page and puts it, ticked, in that picker; otherwise it is an ordinary form."""
     kinds = " / ".join(ROUTES)
-    return f'''<dialog id=newdrug><form method=post action=/drug{' onsubmit="createDrug(event)"' if rx else ""}>
+    return f'''<dialog id=newdrug><form method=post action=/drug onsubmit="createDrug(event)">
 <div class=head><h2>新增药品</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
 <div class=grid2><input name=route list=routes required pattern="{"|".join(ROUTES)}" title="{kinds}" placeholder="🔍 种类：{kinds}" autocomplete=off>
   <input name=name required placeholder="名字"></div>
@@ -19,8 +21,6 @@ def new_drug_dialog(rx=False):
 <p>{AMOUNT_HINT}</p>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''
-
-
 
 
 def drugs_page(q):  # GET /drugs: every drug, one card per 种类
@@ -37,10 +37,8 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
 
 
 def drug_page(q):  # edit one drug
-    d = db.execute("SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
-    if not d:
-        raise KeyError(q["id"])
-    did, name, maker, unit, route, price, cost, note, per_unit, count = d
+    did, name, maker, unit, route, price, cost, note, per_unit, count = one(
+        "SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),))
     per = esc(unit or "单位")
     return page(f'''<a href="/">← 首页</a><form class=card method=post action=/drug><h2>编辑药品</h2>
         <input type=hidden name=id value={did}>
@@ -60,12 +58,9 @@ def drug_page(q):  # edit one drug
         onclick="return confirm('确定删除该药品？')">删除药品</button></form>''')
 
 
-def drug_row_page(q):  # GET /drug/row?id=&fluids=: a drug just added from a picker, as a ticked row for it (newDrug in app.js)
-    d = db.execute("SELECT id, name, maker, unit, route, dose, count FROM drug WHERE id=?", (int(q["id"]),)).fetchone()
-    if not d:
-        raise KeyError(q["id"])
-    i, name, maker, unit, route, per, count = d
-    ticked = (count * (per or 1), None, None, None, per) if count else (None,)  # at the 默认单位数, if it has one
+def drug_row_page(q):  # GET /drug/row?id=&fluids=: a drug just added from a picker, as a ticked row for it (createDrug in app.js)
+    i, name, maker, unit, route, per, count = one("SELECT id, name, maker, unit, route, dose, count FROM drug WHERE id=?", (int(q["id"]),))
+    ticked = (count * (per or 1) if count else None, None, None, None, per if count else None)  # at the 默认单位数, if it has one
     return drug_row(i, name, maker, unit, route, ticked, q.get("fluids") == "1", per, count)
 
 
@@ -79,24 +74,25 @@ def defaults(f):  # a form's 单位 / 单位剂量 / 默认单位数 -> (unit, d
 def save_defaults(f):  # POST /drug/defaults: double-click on a drug in a 病史 / 联合用药 picker; answers with its new row
     did = int(f["id"])
     with db:
-        if not db.execute("UPDATE drug SET unit=?, dose=?, count=? WHERE id=?", (*defaults(f), did)).rowcount:
-            raise KeyError(did)
+        change("UPDATE drug SET unit=?, dose=?, count=? WHERE id=?", (*defaults(f), did))
     return f"/drug/row?id={did}&fluids={int(f.get('fluids') == '1')}"
 
 
 def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), or a picker (with fluids: answers with the row)
     route = ROUTES.index(f["route"])  # ValueError unless it is one of ROUTES
     price, cost = float(f.get("price", 0)), float(f["cost"]) if "cost" in f else None
-    if not (price >= 0 and (cost is None or cost >= 0)):
+    if not all(0 <= x < 1e6 for x in (price, cost or 0)):
         raise ValueError("bad price or cost")
     vals = (f["name"], f.get("maker"), route, price, cost, f.get("note"), *defaults(f))
     with db:
         if "id" in f:
-            db.execute("UPDATE drug SET name=?, maker=?, route=?, price=?, cost=?, note=?, unit=?, dose=?, count=? WHERE id=?",
-                       (*vals, int(f["id"])))
+            change("UPDATE drug SET name=?, maker=?, route=?, price=?, cost=?, note=?, unit=?, dose=?, count=? WHERE id=?", (*vals, int(f["id"])))
         else:
-            did = db.execute("INSERT INTO drug(name, maker, route, price, cost, note, unit, dose, count) VALUES(?,?,?,?,?,?,?,?,?)",
-                             vals).lastrowid
+            # identical in every field: that drug, not a second one (添加 pressed again because the first answer was lost)
+            same = db.execute("""SELECT id FROM drug WHERE NOT deleted AND name IS ? AND maker IS ? AND route IS ? AND price IS ?
+                AND cost IS ? AND note IS ? AND unit IS ? AND dose IS ? AND count IS ?""", vals).fetchone()
+            did = same[0] if same else db.execute(
+                "INSERT INTO drug(name, maker, route, price, cost, note, unit, dose, count) VALUES(?,?,?,?,?,?,?,?,?)", vals).lastrowid
             if "fluids" in f:
                 return f"/drug/row?id={did}&fluids={int(f['fluids'] == '1')}"
     return "/"
