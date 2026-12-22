@@ -33,7 +33,7 @@ def upload(f):  # POST /photo (multipart): f = {field name: [(bytes, content typ
 def photos(q):  # GET /photos?v=: the 图片 section of a record (an iframe that refreshes, so new uploads appear)
     imgs = "".join(f'<a href="/img?id={i}" target=_blank><img class=thumb src="/img?id={i}"></a>'
                    for i, in db.execute("SELECT id FROM photo WHERE visit_id=? ORDER BY id", (int(q["v"]),)))
-    return page("<body class=bare>" + (imgs or "<small>暂无图片。手机打开 http://xiaoyiyuan.local/camera 拍照上传</small>"), refresh=True)
+    return page("<body class=bare>" + (imgs or "<small>暂无图片。手机打开 小医院-📷 拍照上传</small>"), refresh=True)
 
 
 def image(q):  # GET /img?id= -> (bytes, content type)
