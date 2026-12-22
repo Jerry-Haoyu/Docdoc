@@ -1,18 +1,21 @@
-"""Drugs: the 新增药品 dialog (opened from the portal), the list by 种类 (/drugs), the edit page, and delete."""
+"""Drugs: the 新增药品 dialog (opened from the portal, /drugs and the 病史 dialog), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, db
 from ..ui import dose, esc, num, options, page
 from .rx import AMOUNT_HINT, drug_row
 
 
-def new_drug_dialog():  # 种类 and 名字 are required; the gray boxes are optional
+def new_drug_dialog(rx=False):
+    """种类 and 名字 are required; the gray boxes are optional. rx=True: opened from a 病史 dialog (openDrug() in app.js), which stays
+    open: createDrug() saves the drug and puts it, ticked, in that dialog's picker for its 种类."""
     kinds = " / ".join(ROUTES)
-    return f'''<dialog id=newdrug><form method=post action=/drug>
+    return f'''<dialog id=newdrug><form method=post action=/drug{' onsubmit="createDrug(event)"' if rx else ""}>
 <div class=head><h2>新增药品</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
 <div class=grid2><input name=route list=routes required pattern="{"|".join(ROUTES)}" title="{kinds}" placeholder="🔍 种类：{kinds}" autocomplete=off>
   <input name=name required placeholder="名字"></div>
 <div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价（元/单位）">
   <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit placeholder="单位：g / mg / 粒 / 片 / 支">
-  <input name=dose type=number step=any min=0 placeholder="单位剂量，如 0.75"><input name=count type=number step=any min=0 placeholder="默认单位数，如 3"></div>
+  <input name=dose type=number step=any min=0 placeholder="单位剂量，如 0.75"><input name=count type=number step=any min=0 placeholder="默认单位数，如 3">
+  <textarea name=note rows=2 placeholder="说明"></textarea></div>
 <p>{AMOUNT_HINT}</p>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''

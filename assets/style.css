@@ -117,4 +117,5 @@ dialog::backdrop{background:#0006}
 #newdrug{width:min(44em,96vw)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1.2em 0}
 .grid2 input{width:100%;padding:.7em}
-.optional input{border-color:#e5e7eb;background:#fafafa}
+.optional textarea{grid-column:1/-1;width:100%;padding:.7em}
+.optional input,.optional textarea{border-color:#e5e7eb;background:#fafafa}

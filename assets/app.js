@@ -20,6 +20,40 @@ function missing(add, q, ids) {
   add.hidden = !q || ids.some(id => typeof id === 'number');  // drug ids are numbers, 联合用药 'c<id>'
   for (const b of add.querySelectorAll('b')) b.textContent = q;
 }
+function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page), on top of the picker for its 种类
+  const tbody = document.getElementById(prefix + {口服: 'oral', 静脉注射: 'iv', 外用: 'ext'}[route]);
+  tbody.insertAdjacentHTML('afterbegin', html);
+  const row = tbody.firstElementChild;
+  if (tbody.all) tbody.all.unshift(row);
+  joinMaybe(row);  // added while a bottle is being filled: it goes in
+  return row;
+}
+// ➕未找到需要的药物？添加, above the pickers of a 病史 dialog (prefix: which one): the full 新增药品 board on top of it
+function openDrug(prefix) {
+  const dialog = document.getElementById('newdrug');
+  dialog.dataset.prefix = prefix;
+  dialog.showModal();
+}
+async function createDrug(e) {  // its 添加
+  e.preventDefault();  // stay here: the 病史 underneath is not saved yet
+  const form = e.target, dialog = form.closest('dialog'), button = form.querySelector('.big');
+  button.disabled = true;  // one click, one drug
+  try {
+    const body = new URLSearchParams(new FormData(form));
+    body.set('fluids', 1);  // answer with the row
+    const r = await fetch('/drug', {method: 'POST', body});
+    if (!r.ok) throw r.status === 400 ? '请检查填写的数字（单位剂量和默认单位数须大于 0）' : r.status;
+    const row = addRow(dialog.dataset.prefix, body.get('route'), await r.text());
+    dialog.close();
+    form.reset();
+    row.scrollIntoView({block: 'nearest'});
+    row.querySelector('.count, .qty').focus();
+  } catch (err) {
+    alert('添加失败：' + err);
+  } finally {
+    button.disabled = false;
+  }
+}
 async function newDrug(button) {  // its 种类 picked: make the drug (name only), then add it to its picker, ticked
   const add = button.closest('.adddrug'), input = add.parentNode.querySelector('.search');
   const unit = add.querySelector('.dunit'), per = add.querySelector('.ddose'), count = add.querySelector('.dcount');
@@ -29,11 +63,7 @@ async function newDrug(button) {  // its 种类 picked: make the drug (name only
     const r = await fetch('/drug', {method: 'POST', body: new URLSearchParams(
       {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), dose: per.value, count: count.value})});
     if (!r.ok) throw r.status === 400 ? '请检查单位剂量和默认单位数（大于 0 的数）' : r.status;
-    const tbody = document.getElementById(add.dataset.prefix + ['oral', 'iv', 'ext'][button.value]);
-    tbody.insertAdjacentHTML('afterbegin', await r.text());  // the answer is the new row (drug.drug_row_page)
-    const row = tbody.firstElementChild;
-    if (tbody.all) tbody.all.unshift(row);
-    joinMaybe(row);  // added while a bottle is being filled: it goes in
+    const row = addRow(add.dataset.prefix, button.textContent, await r.text());
     button.closest('dialog').close();
     add.hidden = true;
     unit.value = per.value = count.value = '';

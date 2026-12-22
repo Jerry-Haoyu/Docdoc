@@ -6,6 +6,7 @@ from . import photo
 
 from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, RX_LINE, SITES, STATES, VITALS, db, setting, state
 from ..ui import BODY, age, dose, esc, map_box, num, options, page, tag
+from .drug import new_drug_dialog
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
 
 
@@ -51,7 +52,7 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="document.getElementById(\'new\').showModal()">新增病史 <span>⊕</span></button>'
     lists = "".join(f'<datalist id={k}>{"".join(f"<option>{n}" for n, _ in items)}</datalist>' for k, items in (("sites", SITES), ("causes", CAUSES)))
-    dialogs = lists + visit_dialog(pid, name)
+    dialogs = lists + new_drug_dialog(rx=True) + visit_dialog(pid, name)
     current = ""
     if visits:
         v = {v[0]: v for v in visits}[vid]  # KeyError if v isn't one of this patient's visits
@@ -78,7 +79,7 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
 
 
 # Text boxes start with these headings to fill in; saved with nothing written under them, they count as empty (see written)
-NOTE_TEMPLATE = "主诉：\n诊断：\n体格检查：\n"  # a 病史's main text
+NOTE_TEMPLATE = "主诉：\n\n体格检查：\n\n诊断：\n"  # a 病史's main text
 HISTORY_TEMPLATE = "家族史：\n手术或者外伤史：\n"  # the patient's 其他病史
 
 
@@ -179,6 +180,7 @@ def visit_dialog(pid, name, v=None):
                   for i, n, p in db.execute("""SELECT c.id, c.name, op.price FROM choice c LEFT JOIN op ON op.choice_id = c.id AND op.visit_id = ?
                       WHERE c.kind = 'surgery' AND (NOT c.deleted OR op.id IS NOT NULL) ORDER BY c.name""", (vid,)))
     rx = "<p>已结账，处方不可修改</p>" if paid else \
+        f'<button type=button class=addnew onclick="openDrug(\'{key}\')">➕未找到需要的药物？添加</button>' \
         f'<div class=pick>{drug_pickers(key, chosen, combos=True, chosen_combos=combos)}{picker(key + "op", "surgeries", ops, "简单普通外科手术")}</div>'
     causes = "".join(f'<button type=button class=cbox data-cause="{c}"><span>{icon}</span>{c}</button>' for c, icon in CAUSE_ICONS.items())
     # Enter would submit half-filled; only the textarea (new line) and Chinese input (picks a character) may use it

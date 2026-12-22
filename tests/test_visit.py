@@ -162,16 +162,16 @@ assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
 # 新病人 from the home page's search: the typed name is filled in
 from emr.pages.patient import patient_form
 assert '<input name=name required value="张伟">' in patient_page({"name": "张伟"}) and '<input name=name required value="">' in patient_page({})
-# templated text boxes: 病史 (主诉 / 诊断 / 体格检查) and the patient's 其他病史 (家族史 / 手术或者外伤史)
+# templated text boxes: 病史 (主诉 / 体格检查 / 诊断) and the patient's 其他病史 (家族史 / 手术或者外伤史)
 from emr.pages.patient import save_history
 html = patient_page({"id": "1"})
-assert "<textarea name=note autofocus>主诉：\n诊断：\n体格检查：\n</textarea>" in html  # a new 病史 starts with the headings
+assert "<textarea name=note autofocus>主诉：\n\n体格检查：\n\n诊断：\n</textarea>" in html  # a new 病史 starts with the headings
 assert ">家族史：\n手术或者外伤史：\n</textarea>" in html
 assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("其他病史：") < html.index("单击查看，双击修改")  # own row, above the timeline
-v3 = int(save_visit({"id": "1", "note": "主诉：\r\n诊断：\r\n体格检查：\r\n"}).split("v=")[1])  # sent back untouched (browsers: \r\n)
+v3 = int(save_visit({"id": "1", "note": "主诉：\r\n\r\n体格检查：\r\n\r\n诊断：\r\n"}).split("v=")[1])  # sent back untouched (browsers: \r\n)
 assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("",)  # counts as nothing written
-save_visit({"id": "1", "v": str(v3), "note": "主诉：咳嗽3天\r\n诊断：上感\r\n体格检查：咽红\r\n"})
-assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽3天\n诊断：上感\n体格检查：咽红",)
+save_visit({"id": "1", "v": str(v3), "note": "主诉：咳嗽3天\r\n\r\n体格检查：咽红\r\n\r\n诊断：上感\r\n"})
+assert db.execute("SELECT note FROM visit WHERE id=?", (v3,)).fetchone() == ("主诉：咳嗽3天\n\n体格检查：咽红\n\n诊断：上感",)
 assert "主诉：咳嗽3天" in patient_page({"id": "1", "v": str(v3), "edit": "1"}).split("<dialog id=edit>")[1]  # editing shows what was written
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v3,))  # out of the way of the checks below
 save_history({"id": "1", "history": "家族史：\r\n手术或者外伤史：\r\n"})
