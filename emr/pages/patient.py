@@ -4,7 +4,7 @@ from datetime import date
 
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, SITES, STATES, VITALS, db, setting, state
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, RX_LINE, SITES, STATES, VITALS, db, setting, state
 from ..ui import BODY, age, dose, esc, map_box, num, options, page, tag
 from .drug import SPEC_UNITS
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
@@ -140,10 +140,9 @@ def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two 
 
 def visit_card(vid, created, site, cause, note, sent, done, paid, method):
     s = state(sent, done, paid)
-    price = "rx.price" if paid else "d.price"  # until paid: today's price (one set after prescribing counts); pay() freezes it
-    rxs = db.execute(f"""SELECT d.name, rx.qty, COALESCE(rx.unit, d.unit), rx.spec, rx.spec_unit, rx.fluid, rx.fluid_ml,
-        CASE WHEN rx.covered THEN 0 ELSE rx.qty * {price} END, d.route = 1, rx.covered
-        FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id=? ORDER BY rx.id""", (vid,)).fetchall()
+    rxs = [(n, qt, u, sp, su, fl, ml, 0 if covered else qt * price, iv, covered) for n, qt, price, u, sp, su, fl, ml, iv, covered in db.execute(
+        f"""SELECT d.name, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered
+        FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=? ORDER BY rx.id""", (vid,))]
     combos = db.execute("SELECT name, price FROM visit_combo WHERE visit_id=? ORDER BY name", (vid,)).fetchall()
     ops = db.execute("SELECT c.name, op.price FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id=? ORDER BY op.id", (vid,)).fetchall()
     nurse = "<small>默认</small>"  # IV fluid left to the nurse
@@ -224,8 +223,8 @@ def add_patient(f):  # POST /patient: new, or (with id) 修改信息; a birthday
 
 def prescription(f, vid):
     """The dialog's form -> (rx lines, 联合用药, surgeries). A combo already in this visit keeps the price it was prescribed at;
-    drugs are charged at today's price until the visit is paid (visit_card; pay() freezes it in rx.price). A drug line keeps
-    the unit and 规格 it was first written in. A ticked combo adds its 操作费, or its 自定价, which covers its drugs.
+    drugs follow the drug's price, unit and 规格 until the visit is paid (db.RX_LINE; pay() freezes them in rx).
+    A ticked combo adds its 操作费, or its 自定价, which covers its drugs.
     ponytail: a covered drug is covered at whatever quantity; give extra as a separate visit line if that ever matters."""
     old_combo = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
     old_cover = dict(db.execute("SELECT drug_id, covered FROM rx WHERE visit_id=? AND covered", (vid,)))  # drug -> combo paying for it
@@ -242,9 +241,8 @@ def prescription(f, vid):
             combos.append((cid, name, fee if price is None else price))
             if price is not None:
                 covered.update((d, cid) for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
-    old = {d: tuple(rest) for d, *rest in db.execute("SELECT drug_id, unit, spec, spec_unit FROM rx WHERE visit_id=?", (vid,))}
     now = {d: tuple(rest) for d, *rest in db.execute("SELECT id, unit, spec, spec_unit FROM drug")}
-    lines = [(did, qty, price, *old.get(did, now[did]), fluid, ml, covered.get(did, 0)) for did, price, qty, fluid, ml in ticked_drugs(f)]
+    lines = [(did, qty, price, *now[did], fluid, ml, covered.get(did, 0)) for did, price, qty, fluid, ml in ticked_drugs(f)]
     ops = []
     for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
         if f"o{sid}" in f:  # ticked; the doctor sets the price
@@ -345,6 +343,7 @@ def pay(f):  # POST /pay: 现金结账 (method 0) or 电子结账 (method 1)
         raise ValueError(method)
     with db:
         if db.execute("UPDATE visit SET paid = datetime('now', 'localtime'), pay_method=? WHERE id=? AND paid IS NULL",
-                      (method, int(f["v"]))).rowcount:  # freeze what was charged: today's prices, kept whatever changes later
-            db.execute("UPDATE rx SET price = (SELECT price FROM drug WHERE drug.id = rx.drug_id) WHERE visit_id=?", (int(f["v"]),))
+                      (method, int(f["v"]))).rowcount:  # freeze what was charged and written: kept whatever changes later
+            db.execute("""UPDATE rx SET (price, unit, spec, spec_unit) = (SELECT price, unit, spec, spec_unit FROM drug WHERE drug.id = rx.drug_id)
+                WHERE visit_id=?""", (int(f["v"]),))
     return back(int(f["v"]))

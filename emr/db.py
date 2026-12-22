@@ -80,8 +80,8 @@ for table, column, decl in [
         ("patient", "history", "TEXT"),                        # 家族史 / 手术或者外伤史 (free text); NULL = nothing written
         ("drug", "presets", "TEXT"),                           # 常用剂量 in its unit, e.g. "1 2 5"; the first is the default
         ("drug", "spec", "REAL"), ("drug", "spec_unit", "TEXT"),  # 规格: what one unit holds, e.g. 0.75 g (per 支); NULL = none
-        # a prescription line's own copy of the unit and 规格 it was written in, so editing the drug later doesn't change
-        # what an old 病史 says (filled in below for lines from before; NULL spec = none)
+        # a prescription line's own copy of its unit and 规格, frozen with the price when the visit is paid (see RX_LINE), so
+        # editing the drug later doesn't change a paid 病史 (filled in below for lines from before; NULL spec = none)
         ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
@@ -101,6 +101,13 @@ with db:  # the default 联合用药 groups, once: deleting them in 设置 only 
 def setting(key):  # "" if never set
     row = db.execute("SELECT value FROM setting WHERE key=?", (key,)).fetchone()
     return row[0] if row else ""
+
+
+# A prescription line's price per unit, unit and 规格, as SQL over rx, drug d and visit: the drug's current ones until the
+# visit is paid (a price or unit set after prescribing counts), then the copies pay() froze in rx.
+RX_LINE = """CASE WHEN visit.paid IS NULL THEN d.price ELSE rx.price END,
+    CASE WHEN visit.paid IS NULL THEN d.unit ELSE COALESCE(rx.unit, d.unit) END,
+    CASE WHEN visit.paid IS NULL THEN d.spec ELSE rx.spec END, CASE WHEN visit.paid IS NULL THEN d.spec_unit ELSE rx.spec_unit END"""
 
 
 def combo_total(price, fee, drugs):  # what a 联合用药 costs: its 自定价, or its drugs' prices added up + 操作费

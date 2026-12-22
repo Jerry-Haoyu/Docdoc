@@ -70,16 +70,29 @@ def drug_row_page(q):  # GET /drug/row?id=&fluids=: a drug just added from a pic
                     common, spec, su)
 
 
+def defaults(f):  # a form's 单位 / 常用剂量 / 规格 -> (unit, presets, spec, spec_unit), checked and tidied
+    common = " ".join(num(q) for q in presets(f.get("presets"))) or None  # stored tidy: "1 2 5"
+    spec, spec_unit = (float(f["spec"]), f.get("spec_unit", "").strip()) if "spec" in f else (None, None)
+    if spec is not None and not (0 < spec < 1e6 and spec_unit):  # also refuses nan / inf
+        raise ValueError("规格：大于 0 的数，并写上单位（如 0.75 g）")
+    return f.get("unit", "").strip(), common, spec, spec_unit
+
+
+def save_defaults(f):  # POST /drug/defaults: double-click on a drug in a 病史 / 联合用药 picker; answers with its new row
+    did = int(f["id"])
+    with db:
+        if not db.execute("UPDATE drug SET unit=?, presets=?, spec=?, spec_unit=? WHERE id=?", (*defaults(f), did)).rowcount:
+            raise KeyError(did)
+    return f"/drug/row?id={did}&fluids={int(f.get('fluids') == '1')}"
+
+
 def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), or a picker (with fluids: answers with the row)
     route = ROUTES.index(f["route"])  # ValueError unless it is one of ROUTES
     price, cost = float(f.get("price", 0)), float(f["cost"]) if "cost" in f else None
     if not (price >= 0 and (cost is None or cost >= 0)):
         raise ValueError("bad price or cost")
-    common = " ".join(num(q) for q in presets(f.get("presets"))) or None  # stored tidy: "1 2 5"
-    spec, spec_unit = (float(f["spec"]), f.get("spec_unit", "").strip()) if "spec" in f else (None, None)
-    if spec is not None and not (0 < spec < 1e6 and spec_unit):  # also refuses nan / inf
-        raise ValueError("规格：大于 0 的数，并写上单位（如 0.75 g）")
-    vals = (f["name"], f.get("maker"), f.get("unit", ""), route, price, cost, f.get("note"), common, spec, spec_unit)
+    unit, common, spec, spec_unit = defaults(f)
+    vals = (f["name"], f.get("maker"), unit, route, price, cost, f.get("note"), common, spec, spec_unit)
     with db:
         if "id" in f:
             db.execute("""UPDATE drug SET name=?, maker=?, unit=?, route=?, price=?, cost=?, note=?, presets=?, spec=?, spec_unit=?

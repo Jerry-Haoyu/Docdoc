@@ -45,18 +45,39 @@ for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "q2": "-1"}, {"id": "
     except (KeyError, ValueError):
         pass
 assert db.execute("SELECT COUNT(*) FROM visit").fetchone() == (1,)  # failed saves left nothing behind
-# 规格: the quantity counts units (支), shown with what they hold; a line keeps the unit / 规格 it was written in
-from emr.pages.drug import save_drug
-save_drug({"name": "头孢呋辛", "route": "静脉注射", "unit": "支", "spec": "0.75", "spec_unit": "g", "price": "8"})
+# 规格: the quantity counts units (支), shown with what they hold. Until paid a line follows the drug (a unit or 规格 changed
+# from inside the 病史 shows at once); paying freezes it, so a paid 病史 never changes
+from emr.pages.drug import save_defaults, save_drug, drug_row_page
+from emr.pages.nurse import iv_lines
+from emr.pages.patient import patient_page
+save_drug({"name": "头孢呋辛", "route": "静脉注射", "unit": "g", "price": "8"})
 cef = db.execute("SELECT id FROM drug WHERE name = '头孢呋辛'").fetchone()[0]
 v4 = int(save_visit({"id": "1", f"t{cef}": "on", f"q{cef}": "3"}).split("v=")[1])
 card4 = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (v4,)).fetchone())
-assert "<td>3支 × 0.75g = 2.25g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per 支: 3 × ¥8
-save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "瓶", "spec": "1.5", "spec_unit": "g", "price": "8"})
-assert "<td>3支 × 0.75g = 2.25g<td>" in card4()  # the drug changed; this 病史 still says what was prescribed
-save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"q{cef}": "2"})  # even when edited again
-assert "<td>2支 × 0.75g = 1.5g<td>" in card4()
-assert "头孢呋辛 2支 × 0.75g = 1.5g" in __import__("emr.pages.nurse", fromlist=["iv_lines"]).iv_lines(v4)
+assert "<td>3g<td>" in card4()
+html = patient_page({"id": "1", "v": str(v4), "edit": "1"})  # the name, double-clicked, opens the editor with the drug's settings
+assert f'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-spec="" data-spec-unit="" data-presets=""' in html
+assert save_defaults({"id": str(cef), "fluids": "1", "unit": "支", "spec": "0.75", "spec_unit": "g", "presets": "1 2"}) == f"/drug/row?id={cef}&fluids=1"
+assert db.execute("SELECT name, unit, spec, spec_unit, presets, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "支", 0.75, "g", "1 2", 8)
+row = drug_row_page({"id": str(cef), "fluids": "1"})
+assert 'data-unit="支" data-spec="0.75" data-spec-unit="g" data-presets="1 2"' in row and "× 0.75g" in row and 'placeholder="支" value="1"' in row
+assert "<td>3支 × 0.75g = 2.25g<td>" in card4() and "现金结账 ¥24.00" in card4()  # this unpaid 病史 follows; priced per 支: 3 × ¥8
+assert "头孢呋辛 3支 × 0.75g = 2.25g" in iv_lines(v4)  # the nurse sees the same
+pay({"v": str(v4), "method": "1"})
+save_defaults({"id": str(cef), "unit": "瓶", "spec": "1.5", "spec_unit": "g"})  # changed again after paying
+save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "瓶", "spec": "1.5", "spec_unit": "g", "price": "30"})
+assert "<td>3支 × 0.75g = 2.25g<td>" in card4() and "已结账（电子）¥24.00" in card4() and "3支 × 0.75g" in iv_lines(v4)  # frozen
+for bad in ({"spec": "0.75"}, {"presets": "0"}, {"spec": "nan", "spec_unit": "g"}):
+    try:
+        save_defaults({"id": str(cef), **bad})
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+try:
+    save_defaults({"id": "999", "unit": "支"})
+    raise AssertionError("no such drug")
+except KeyError:
+    pass
 for bad in ({"spec": "0.75"}, {"spec": "0", "spec_unit": "g"}, {"spec": "-1", "spec_unit": "g"}):
     try:
         save_drug({"name": "z", "route": "口服", **bad})  # no 规格 unit / not above 0

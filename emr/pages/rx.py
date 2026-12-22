@@ -47,14 +47,17 @@ def presets(text):  # 常用剂量 "1 2 5" (spaces, commas or 、 between) -> [1
 def drug_row(i, name, maker, unit, route, chosen, fluids, common=None, spec=None, spec_unit=None):
     """One drug in a picker; chosen: (qty, fluid, ml) if ticked, else None. common: its 常用剂量 ("1 2 5"), shown as buttons
     next to the quantity box (preset() in app.js); ticking the row fills in the first (tick()). spec: its 规格, shown after the
-    box (× 0.75g), since the quantity counts units."""
+    box (× 0.75g), since the quantity counts units. Double-clicking the name edits these (editDrug() in app.js)."""
     qty, fl, ml = chosen or (None, None, None)
     chips = "".join(f'<button type=button class=chip data-qty="{num(q)}" onclick="preset(this)">{num(q)}{esc(unit)}</button>'
                     for q in presets(common))
     fluid = f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> ' \
             f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' \
         if route == 1 and fluids else ""
-    return row(i, f"t{i}", chosen is not None, esc(name), esc(maker or ""),
+    edit = (f'<span class=dname ondblclick="editDrug(this)" title="双击修改单位、规格、常用剂量" data-name="{esc(name)}" data-unit="{esc(unit or "")}" '
+            f'data-spec="{num(spec) if spec else ""}" data-spec-unit="{esc(spec_unit or "")}" data-presets="{esc(common or "")}" '
+            f'data-fluids={int(fluids)}>{esc(name)}</span>')
+    return row(i, f"t{i}", chosen is not None, edit, esc(maker or ""),
                amount(f"q{i}", qty, unit, chosen is not None, positive=True) + (f" <small>× {num(spec)}{esc(spec_unit or '')}</small>" if spec else "")
                + chips, fluid)
 

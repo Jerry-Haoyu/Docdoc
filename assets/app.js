@@ -48,6 +48,53 @@ async function newDrug(button) {  // its 种类 picked: make the drug (name only
     button.disabled = false;
   }
 }
+// Double-click a drug's name in a picker: a popup to change its 单位 / 规格 / 常用剂量 (for every 病史 from now on, and for
+// this one). Saved at once; the row is redrawn from the server, keeping what was ticked and typed in it.
+function editDrug(name) {
+  const d = name.dataset, row = name.closest('tr'), dialog = document.createElement('dialog');
+  dialog.className = 'editdrug';
+  dialog.innerHTML = `<h3></h3>
+    <label>单位 <input class=qty name=unit placeholder="支 / 粒 / 片"></label>
+    <label>规格 <input class=qty name=spec type=number step=any min=0 placeholder="如 0.75"> <input class=qty name=spec_unit list=specunits placeholder="g / mg"> / 每单位</label>
+    <label>常用剂量 <input name=presets pattern="[0-9.\\s,，、\\/]*" title="大于 0 的数，用空格分开" placeholder="如：1 2 5（第一个为默认）"></label>
+    <p class=pay><button type=button class=green>保存</button><button type=button class=gray>取消</button></p>`;
+  dialog.querySelector('h3').textContent = '修改药品：' + d.name;
+  const f = name => dialog.querySelector(`[name=${name}]`);
+  f('unit').value = d.unit; f('spec').value = d.spec; f('spec_unit').value = d.specUnit; f('presets').value = d.presets;
+  const [save, cancel] = dialog.querySelectorAll('button');
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } };  // Enter saves, not the 病史
+  save.onclick = async () => {
+    if (![...dialog.querySelectorAll('input')].every(i => i.reportValidity())) return;
+    if (f('spec').value && !f('spec_unit').value.trim()) {
+      f('spec_unit').setCustomValidity('请写上规格的单位，如 g'); f('spec_unit').reportValidity(); f('spec_unit').setCustomValidity('');
+      return;
+    }
+    save.disabled = true;
+    try {
+      const body = new URLSearchParams({id: row.dataset.id, fluids: d.fluids, unit: f('unit').value, presets: f('presets').value});
+      if (f('spec').value) { body.set('spec', f('spec').value); body.set('spec_unit', f('spec_unit').value); }
+      const r = await fetch('/drug/defaults', {method: 'POST', body});
+      if (!r.ok) throw r.status === 400 ? '请检查规格和常用剂量（大于 0 的数，常用剂量用空格分开，最多 8 个）' : r.status;
+      // the new row, with this row's tick, quantity and IV fluid carried over
+      const was = [...row.querySelectorAll('input, select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
+      row.insertAdjacentHTML('afterend', await r.text());
+      const fresh = row.nextElementSibling, tbody = row.parentNode;
+      for (const [n, v] of was) { const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v; }
+      const box = fresh.querySelector('.tick');
+      fresh.querySelector('.qty').required = box.checked;
+      if (tbody.all) tbody.all[tbody.all.indexOf(row)] = fresh;
+      row.remove();
+      dialog.close();
+    } catch (e) {
+      alert('保存失败：' + e);
+      save.disabled = false;
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
 // Home page: 未找到？点击添加新病人 takes a Chinese name typed in the patient search along to the new-patient form
 function newPatient(link) {
   const q = document.querySelector('[data-tbody=prows]').value.trim();
