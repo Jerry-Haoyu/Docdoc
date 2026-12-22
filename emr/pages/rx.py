@@ -48,14 +48,16 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None):
     u = esc(unit or "")
     n = (f'<input class=count name=n{i} type=number step=any min=0 placeholder="单位数" data-per="{num(per)}" oninput="counted(this)" '
          f'value="{num(qty / per) if qty and used == per else ""}"> × {num(per)}{u} = ') if per else ""
-    # IV, in the 病史 dialog: its fluid, and ＋添加药剂 to put other IV drugs in the same bottle (joinStart() in app.js). A drug in
+    # IV, in the 病史 dialog: its fluid, and ＋添加药剂 (joinStart() in app.js), or dragging
+    # their names onto it, to put other IV drugs in the same bottle. A drug in
     # another's bottle (bottle = that drug's id, form field b<id>) shows 同瓶 instead of its own fluid (see .member in the CSS).
     fluid = (f'<select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> '
              f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>'
              f'<button type=button class=addmed onclick="joinStart(this)">＋添加药剂</button>'
              f'<span class=samebottle>同瓶 <button type=button class=link onclick="leave(this.closest(\'tr\'))">移出</button>'
              + (f"<input type=hidden name=b{i} value={bottle}>" if bottle else "") + "</span>") if route == 1 and fluids else ""
-    edit = (f'<span class=dname ondblclick="editDrug(this)" title="双击修改单位、单位剂量、默认单位数" data-name="{esc(name)}" '
+    drag = route == 1 and fluids  # onto a ticked IV drug: 同瓶 (dragstart in app.js)
+    edit = (f'<span class=dname{" draggable=true" if drag else ""} ondblclick="editDrug(this)" title="{"拖到已勾选的药品上：同瓶；" if drag else ""}双击修改单位、单位剂量、默认单位数" data-name="{esc(name)}" '
             f'data-unit="{u}" data-per="{num(per) if per else ""}" data-count="{num(count) if count else ""}" data-fluids={int(fluids)}>{esc(name)}</span>')
     return row(i, f"t{i}", chosen is not None, edit, esc(maker or ""), n + amount(f"q{i}", qty, "总量", chosen is not None, positive=True) + u,
                fluid, attrs=(f" data-count={num(count)}" if count else "")

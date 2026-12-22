@@ -19,6 +19,8 @@ tr:not(:has(.tick:checked)) .addmed,.member .addmed,.samebottle,.member select{d
 .member .samebottle{display:inline;color:#047857;font-size:13px}
 .member td{background:#f0fdf4}.member td:nth-child(2)::before{content:"↳ ";color:#6b7280}
 tr.joining td{background:#fef9c3}
+.dname[draggable]{cursor:grab;display:inline-block}.dname[draggable]::before{content:"⠿ ";color:#9ca3af}  /* drag onto a ticked IV drug: 同瓶 */
+tr.dropinto td{background:#a7f3d0}
 .dname{cursor:pointer;user-select:none}.dname:hover{text-decoration:underline dotted}  /* double-click: edit the drug */
 .editdrug{width:min(34em,92vw)}
 button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:.15em 0}

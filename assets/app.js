@@ -93,6 +93,42 @@ function seat(row) {  // right under its bottle's first drug and the others alre
   last.after(row);
 }
 document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('tr[data-bottle]').forEach(seat));  // as saved
+// 同瓶 by dragging: an IV drug's name dropped on a ticked IV drug goes into that one's bottle (ticked too, if it wasn't).
+let dragged = null;  // the row being dragged
+function bottleAt(e) {  // the first drug of the bottle under the mouse, if the dragged drug can go in
+  const over = dragged && e.target.closest?.('tr');
+  if (!over || over.parentNode !== dragged.parentNode || !over.querySelector('.addmed') || !over.querySelector('.tick').checked) return null;
+  const head = over.dataset.bottle ? over.parentNode.querySelector(`tr[data-id="${over.dataset.bottle}"]`) : over;
+  return head === dragged || dragged.dataset.bottle === head.dataset.id ? null : head;  // null: already the same bottle
+}
+function dropMark(head) {  // highlight the bottle it would go into
+  for (const r of document.querySelectorAll('tr.dropinto')) if (r !== head) r.classList.remove('dropinto');
+  head?.classList.add('dropinto');
+}
+document.addEventListener('dragstart', e => {
+  const name = e.target.closest?.('.dname[draggable]');
+  if (!name) return;
+  dragged = name.closest('tr');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', name.dataset.name);
+  e.dataTransfer.setDragImage(dragged, 20, 10);
+});
+document.addEventListener('dragover', e => {
+  const head = bottleAt(e);
+  if (dragged) dropMark(head);
+  if (head) e.preventDefault();  // = may be dropped here
+});
+document.addEventListener('drop', e => {
+  const head = bottleAt(e), row = dragged;
+  if (!row) return;
+  e.preventDefault();  // never types the name into a box
+  if (!head) return;
+  const box = row.querySelector('.tick');
+  if (row.parentNode.joining === row) joinEnd(row.parentNode);  // no longer a bottle of its own to fill
+  join(row, head);
+  if (!box.checked) { box.checked = true; tick(box); }  // fills in its 默认单位数, or asks for the amount
+});
+document.addEventListener('dragend', () => { dragged = null; dropMark(null); });
 // Double-click a drug's name in a picker: a popup to change its 单位 / 单位剂量 / 默认单位数 (for every 病史 from now on, and for
 // this one). Saved at once; the row is redrawn from the server, keeping what was ticked and typed in it.
 function editDrug(name) {
