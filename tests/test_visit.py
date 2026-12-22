@@ -56,34 +56,40 @@ v4 = int(save_visit({"id": "1", f"t{cef}": "on", f"q{cef}": "3"}).split("v=")[1]
 card4 = lambda: visit_card(*db.execute("SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (v4,)).fetchone())
 assert "<td>3g<td>" in card4()
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})  # the name, double-clicked, opens the editor with the drug's settings
-assert f'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-spec="" data-spec-unit="" data-presets=""' in html
-assert save_defaults({"id": str(cef), "fluids": "1", "unit": "支", "spec": "0.75", "spec_unit": "g", "presets": "1 2"}) == f"/drug/row?id={cef}&fluids=1"
-assert db.execute("SELECT name, unit, spec, spec_unit, presets, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "支", 0.75, "g", "1 2", 8)
-row = drug_row_page({"id": str(cef), "fluids": "1"})
-assert 'data-unit="支" data-spec="0.75" data-spec-unit="g" data-presets="1 2"' in row and "× 0.75g" in row and 'placeholder="支" value="1"' in row
-assert "<td>3支 × 0.75g = 2.25g<td>" in card4() and "现金结账 ¥24.00" in card4()  # this unpaid 病史 follows; priced per 支: 3 × ¥8
-assert "头孢呋辛 3支 × 0.75g = 2.25g" in iv_lines(v4)  # the nurse sees the same
+assert 'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-per="" data-count=""' in html
+assert f"name=n{cef}" not in html  # no 单位剂量: only the 总量
+assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3"}) == f"/drug/row?id={cef}&fluids=1"
+assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 8)
+row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 3 × 0.75g = 2.25g
+assert 'data-per="0.75" data-count="3"' in row and 'value="3"> × 0.75g = ' in row and 'placeholder="总量" value="2.25"' in row
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4", f"q{cef}": "99"})  # counted: 单位数 × 单位剂量 (q ignored)
+assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
+assert "<td>4 × 0.75g = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per g: 3g × ¥8
+assert "头孢呋辛 4 × 0.75g = 3g" in iv_lines(v4)  # the nurse sees the same
+assert 'value="4"> × 0.75g' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"q{cef}": "2"})  # the 总量 typed in
+assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (2, None) and "<td>2g<td>" in card4()
+save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})
 pay({"v": str(v4), "method": "1"})
-save_defaults({"id": str(cef), "unit": "瓶", "spec": "1.5", "spec_unit": "g"})  # changed again after paying
-save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "瓶", "spec": "1.5", "spec_unit": "g", "price": "30"})
-assert "<td>3支 × 0.75g = 2.25g<td>" in card4() and "已结账（电子）¥24.00" in card4() and "3支 × 0.75g" in iv_lines(v4)  # frozen
-for bad in ({"spec": "0.75"}, {"presets": "0"}, {"spec": "nan", "spec_unit": "g"}):
-    try:
-        save_defaults({"id": str(cef), **bad})
-        raise AssertionError(bad)
-    except ValueError:
-        pass
+save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "mg", "dose": "1.5", "price": "30"})  # changed after paying
+assert "<td>4 × 0.75g = 3g<td>" in card4() and "已结账（电子）¥24.00" in card4() and "4 × 0.75g = 3g" in iv_lines(v4)  # frozen
+for bad in ({"dose": "0"}, {"count": "-1"}, {"dose": "nan"}, {"count": "inf"}, {"dose": "abc"}):
+    for save in (save_defaults, save_drug):
+        try:
+            save({"id": str(cef), "name": "z", "route": "口服", **bad})
+            raise AssertionError(bad)
+        except ValueError:
+            pass
 try:
     save_defaults({"id": "999", "unit": "支"})
     raise AssertionError("no such drug")
 except KeyError:
     pass
-for bad in ({"spec": "0.75"}, {"spec": "0", "spec_unit": "g"}, {"spec": "-1", "spec_unit": "g"}):
-    try:
-        save_drug({"name": "z", "route": "口服", **bad})  # no 规格 unit / not above 0
-        raise AssertionError(bad)
-    except ValueError:
-        pass
+try:  # 单位数 must be above 0 too
+    save_visit({"id": "1", f"t{cef}": "on", f"n{cef}": "0"})
+    raise AssertionError("0 units")
+except ValueError:
+    pass
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v4,))  # out of the way of the checks below
 # IV: several drugs in one bottle (添加药剂: b<id> = the drug whose bottle it shares), sharing that drug's fluid
 with db:

@@ -20,12 +20,39 @@ from emr.db import db
 
 assert db.execute("SELECT name, deleted, no_disease, no_allergy, history FROM patient").fetchall() == [("王芳", 0, 0, 0, None)]  # 未填写
 assert db.execute("SELECT name, group_id, price, fee FROM combo").fetchall() == [("炎1", None, None, 0)]  # 药价合计, no fee: as before
-assert db.execute("SELECT qty, price, covered, unit, spec FROM rx").fetchall() == [(2, 10, 0, "g", None)]  # keeps reading "2g"
-assert db.execute("SELECT presets, spec, spec_unit FROM drug").fetchall() == [(None, None, None)]
+assert db.execute("SELECT qty, price, covered, unit, dose FROM rx").fetchall() == [(2, 10, 0, "g", None)]  # keeps reading "2g"
+assert db.execute("SELECT unit, dose, count FROM drug").fetchall() == [("g", None, None)]
 assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit").fetchall() == []  # the columns exist
 assert db.execute("SELECT name FROM choice WHERE kind = 'combo_group' ORDER BY id").fetchall() == [("炎🔥",), ("牙🦷",)]
 db.close()
 import importlib, emr.db  # opening it again: nothing added twice
 importlib.reload(emr.db)
 assert emr.db.db.execute("SELECT COUNT(*) FROM choice WHERE kind = 'combo_group'").fetchone() == (2,)
+
+# A database from the 规格 / 常用剂量 days (unit 支, 规格 0.75 g per 支, quantities counting 支, price per 支) gets 单位剂量 in g,
+# 总量 in g and prices per g: every 病史 reads and costs what it did
+emr.db.db.close()
+spec = Path(tempfile.mkdtemp()) / "spec.db"
+sqlite3.connect(spec).executescript("""
+CREATE TABLE drug(id INTEGER PRIMARY KEY, name TEXT NOT NULL, maker TEXT, unit TEXT NOT NULL, route INTEGER NOT NULL DEFAULT 0,
+    price REAL NOT NULL DEFAULT 0, cost REAL, note TEXT, deleted INTEGER NOT NULL DEFAULT 0, presets TEXT, spec REAL, spec_unit TEXT);
+CREATE TABLE visit(id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL, created TEXT, paid TEXT);
+CREATE TABLE rx(id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL, drug_id INTEGER NOT NULL, qty REAL NOT NULL, price REAL NOT NULL,
+    fluid INTEGER, fluid_ml INTEGER, unit TEXT, spec REAL, spec_unit TEXT);
+CREATE TABLE combo_drug(combo_id INTEGER NOT NULL, drug_id INTEGER NOT NULL, qty REAL NOT NULL, PRIMARY KEY (combo_id, drug_id));
+INSERT INTO drug VALUES(1, '头孢', NULL, '支', 1, 6, 3, NULL, 0, '3 4', 0.75, 'g'), (2, '布洛芬', NULL, '粒', 0, 1, NULL, NULL, 0, '2 4', NULL, NULL);
+INSERT INTO visit VALUES(1, 1, '2026-12-01', '2026-12-01 10:00'), (2, 1, '2026-12-02', NULL);
+INSERT INTO rx VALUES(1, 1, 1, 4, 8, NULL, NULL, '支', 0.5, 'g'),    -- paid, at the 规格 and price of the time: 4支 × 0.5g, ¥8/支
+                     (2, 2, 1, 3, 0, NULL, NULL, '支', NULL, NULL),  -- unpaid: follows the drug: 3支 × 0.75g, ¥6/支
+                     (3, 2, 2, 2, 0, NULL, NULL, '粒', NULL, NULL);
+INSERT INTO combo_drug VALUES(1, 1, 2), (1, 2, 6);""")
+os.environ["EMR_DB"] = str(spec)
+importlib.reload(emr.db)
+from emr.db import RX_LINE
+d = emr.db.db
+assert d.execute("SELECT unit, dose, count, price, cost FROM drug ORDER BY id").fetchall() == [("g", 0.75, 3, 8, 4), ("粒", None, 2, 1, None)]
+lines = d.execute(f"SELECT rx.qty, {RX_LINE} FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id ORDER BY rx.id").fetchall()
+assert lines == [(2, 16, "g", 0.5), (2.25, 8, "g", 0.75), (2, 1, "粒", None)]  # 4 × 0.5g = 2g, 3 × 0.75g = 2.25g, 2粒
+assert [q * p for q, p, *_ in lines] == [32, 18, 2]  # what they cost before: 4 × ¥8, 3 × ¥6, 2 × ¥1
+assert d.execute("SELECT qty FROM combo_drug ORDER BY drug_id").fetchall() == [(1.5,), (6,)]  # 2支 -> 1.5g
 print("ok")

@@ -22,19 +22,13 @@ function missing(add, q, ids) {
 }
 async function newDrug(button) {  // its 种类 picked: make the drug (name only), then add it to its picker, ticked
   const add = button.closest('.adddrug'), input = add.parentNode.querySelector('.search');
-  const unit = add.querySelector('.dunit'), common = add.querySelector('.dpresets');
-  const spec = add.querySelector('.dspec'), specUnit = add.querySelector('.dspecunit');
-  if (!common.reportValidity() || !spec.reportValidity()) return;
-  if (spec.value && !specUnit.value.trim()) {  // a 规格 needs its unit
-    specUnit.setCustomValidity('请写上规格的单位，如 g'); specUnit.reportValidity(); specUnit.setCustomValidity('');
-    return;
-  }
+  const unit = add.querySelector('.dunit'), per = add.querySelector('.ddose'), count = add.querySelector('.dcount');
+  if (!per.reportValidity() || !count.reportValidity()) return;
   button.disabled = true;  // one click, one drug
   try {
     const r = await fetch('/drug', {method: 'POST', body: new URLSearchParams(
-      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), presets: common.value,
-       ...(spec.value && {spec: spec.value, spec_unit: specUnit.value.trim()})})});
-    if (!r.ok) throw r.status === 400 ? '请检查规格和常用剂量（大于 0 的数，常用剂量用空格分开，最多 8 个）' : r.status;
+      {name: input.value.trim(), route: button.textContent, fluids: add.dataset.fluids, unit: unit.value.trim(), dose: per.value, count: count.value})});
+    if (!r.ok) throw r.status === 400 ? '请检查单位剂量和默认单位数（大于 0 的数）' : r.status;
     const tbody = document.getElementById(add.dataset.prefix + ['oral', 'iv', 'ext'][button.value]);
     tbody.insertAdjacentHTML('afterbegin', await r.text());  // the answer is the new row (drug.drug_row_page)
     const row = tbody.firstElementChild;
@@ -42,8 +36,8 @@ async function newDrug(button) {  // its 种类 picked: make the drug (name only
     joinMaybe(row);  // added while a bottle is being filled: it goes in
     button.closest('dialog').close();
     add.hidden = true;
-    unit.value = common.value = spec.value = specUnit.value = '';
-    row.querySelector('.qty').focus();
+    unit.value = per.value = count.value = '';
+    row.querySelector('.count, .qty').focus();
   } catch (e) {
     alert('添加失败：' + e);
   } finally {
@@ -99,35 +93,31 @@ function seat(row) {  // right under its bottle's first drug and the others alre
   last.after(row);
 }
 document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('tr[data-bottle]').forEach(seat));  // as saved
-// Double-click a drug's name in a picker: a popup to change its 单位 / 规格 / 常用剂量 (for every 病史 from now on, and for
+// Double-click a drug's name in a picker: a popup to change its 单位 / 单位剂量 / 默认单位数 (for every 病史 from now on, and for
 // this one). Saved at once; the row is redrawn from the server, keeping what was ticked and typed in it.
 function editDrug(name) {
   const d = name.dataset, row = name.closest('tr'), dialog = document.createElement('dialog');
   dialog.className = 'editdrug';
   dialog.innerHTML = `<h3></h3>
-    <label>单位 <input class=qty name=unit placeholder="支 / 粒 / 片"></label>
-    <label>规格 <input class=qty name=spec type=number step=any min=0 placeholder="如 0.75"> <input class=qty name=spec_unit list=specunits placeholder="g / mg"> / 每单位</label>
-    <label>常用剂量 <input name=presets pattern="[0-9.\\s,，、\\/]*" title="大于 0 的数，用空格分开" placeholder="如：1 2 5（第一个为默认）"></label>
+    <label>单位 <input class=qty name=unit placeholder="g / 粒 / 片"></label>
+    <label>单位剂量 <input class=qty name=dose type=number step=any min=0 placeholder="如 0.75"></label>
+    <label>默认单位数 <input class=qty name=count type=number step=any min=0 placeholder="如 3"></label>
+    <p><small>开处方时：单位数 × 单位剂量 = 总量；也可以直接填总量</small></p>
     <p class=pay><button type=button class=green>保存</button><button type=button class=gray>取消</button></p>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
   const f = name => dialog.querySelector(`[name=${name}]`);
-  f('unit').value = d.unit; f('spec').value = d.spec; f('spec_unit').value = d.specUnit; f('presets').value = d.presets;
+  f('unit').value = d.unit; f('dose').value = d.per; f('count').value = d.count;
   const [save, cancel] = dialog.querySelectorAll('button');
   cancel.onclick = () => dialog.close();
   dialog.onclose = () => dialog.remove();
   dialog.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } };  // Enter saves, not the 病史
   save.onclick = async () => {
     if (![...dialog.querySelectorAll('input')].every(i => i.reportValidity())) return;
-    if (f('spec').value && !f('spec_unit').value.trim()) {
-      f('spec_unit').setCustomValidity('请写上规格的单位，如 g'); f('spec_unit').reportValidity(); f('spec_unit').setCustomValidity('');
-      return;
-    }
     save.disabled = true;
     try {
-      const body = new URLSearchParams({id: row.dataset.id, fluids: d.fluids, unit: f('unit').value, presets: f('presets').value});
-      if (f('spec').value) { body.set('spec', f('spec').value); body.set('spec_unit', f('spec_unit').value); }
+      const body = new URLSearchParams({id: row.dataset.id, fluids: d.fluids, unit: f('unit').value, dose: f('dose').value, count: f('count').value});
       const r = await fetch('/drug/defaults', {method: 'POST', body});
-      if (!r.ok) throw r.status === 400 ? '请检查规格和常用剂量（大于 0 的数，常用剂量用空格分开，最多 8 个）' : r.status;
+      if (!r.ok) throw r.status === 400 ? '请检查单位剂量和默认单位数（大于 0 的数）' : r.status;
       // the new row, with this row's tick, quantity and IV fluid carried over
       const was = [...row.querySelectorAll('input, select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
       row.insertAdjacentHTML('afterend', await r.text());
@@ -135,6 +125,8 @@ function editDrug(name) {
       for (const [n, v] of was) { const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v; }
       const box = fresh.querySelector('.tick');
       fresh.querySelector('.qty').required = box.checked;
+      const n = fresh.querySelector('.count');
+      if (n?.value) counted(n);  // 单位数 kept: 总量 by the new 单位剂量
       if (tbody.all) tbody.all[tbody.all.indexOf(row)] = fresh;
       if (tbody.joining === row) joinEnd(tbody);
       row.remove();
@@ -222,17 +214,21 @@ function tick(box) {
     leave(row);  // out of any shared bottle, and its own bottle's other drugs get theirs back
     for (const m of row.parentNode.querySelectorAll(`tr[data-bottle="${row.dataset.id}"]`)) leave(m);
   }
-  if (box.checked && !amount.value) {
-    const first = box.closest('tr').querySelector('.chip');  // 常用剂量: the first is the default
-    if (first) { amount.value = first.dataset.qty; amount.setCustomValidity(''); } else amount.focus();
+  if (box.checked && !amount.value) {  // its 默认单位数, if it has one
+    const row = box.closest('tr'), n = row.querySelector('.count'), count = row.dataset.count;
+    if (count && n) { n.value = count; counted(n); }
+    else if (count) { amount.value = count; amount.setCustomValidity(''); }
+    else (n || amount).focus();
   }
 }
-function preset(chip) {  // a 常用剂量 button: that quantity, row ticked (typing any other number still works)
-  const amount = chip.closest('tr').querySelector('.qty');
-  amount.value = chip.dataset.qty;
+function counted(n) {  // 单位数 typed: 总量 = 单位数 × 单位剂量
+  const amount = n.closest('tr').querySelector('.qty');
+  amount.value = n.value === '' ? '' : +(n.value * n.dataset.per).toFixed(6);
   typed(amount);
 }
-function typed(amount) {  // typing a quantity ticks the row; clearing it unticks
+function typed(amount, direct) {  // typing a quantity ticks the row; clearing it unticks. direct: the 总量 typed in, not counted
+  const count = direct && amount.closest('tr').querySelector('.count');
+  if (count) count.value = '';
   const box = amount.closest('tr').querySelector('.tick');
   const was = box.checked;
   box.checked = amount.value !== '';
@@ -248,7 +244,8 @@ function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in t
     if (!t) continue;
     t.checked = box.checked;
     if (box.checked) {
-      form.elements['q' + id].value = qty;
+      form.elements['q' + id].value = qty;  // the 总量
+      if (form.elements['n' + id]) form.elements['n' + id].value = '';
       form.elements['q' + id].setCustomValidity('');  // a combo's quantity is always above 0
       const row = t.closest('tr');
       row.hidden = false;

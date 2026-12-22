@@ -6,7 +6,6 @@ from . import photo
 
 from ..db import CAUSE_ICONS, CAUSES, FLUIDS, PAY_METHODS, RX_LINE, SITES, STATES, VITALS, db, setting, state
 from ..ui import BODY, age, dose, esc, map_box, num, options, page, tag
-from .drug import SPEC_UNITS
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
 
 
@@ -52,7 +51,7 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="document.getElementById(\'new\').showModal()">新增病史 <span>⊕</span></button>'
     lists = "".join(f'<datalist id={k}>{"".join(f"<option>{n}" for n, _ in items)}</datalist>' for k, items in (("sites", SITES), ("causes", CAUSES)))
-    dialogs = lists + SPEC_UNITS + visit_dialog(pid, name)  # SPEC_UNITS: for the quick-add popup's 规格单位
+    dialogs = lists + visit_dialog(pid, name)
     current = ""
     if visits:
         v = {v[0]: v for v in visits}[vid]  # KeyError if v isn't one of this patient's visits
@@ -140,7 +139,7 @@ def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two 
 
 def visit_card(vid, created, site, cause, note, sent, done, paid, method):
     s = state(sent, done, paid)
-    rxs = [(n, qt, u, sp, su, fl, ml, 0 if covered else qt * price, iv, covered, b) for n, qt, price, u, sp, su, fl, ml, iv, covered, b in db.execute(
+    rxs = [(n, qt, u, per, fl, ml, 0 if covered else qt * price, iv, covered, b) for n, qt, price, u, per, fl, ml, iv, covered, b in db.execute(
         f"""SELECT d.name, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered, rx.bottle
         FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=?
         ORDER BY COALESCE(rx.bottle, rx.drug_id), rx.bottle IS NOT NULL, rx.id""", (vid,))]  # a shared bottle's drugs together
@@ -148,16 +147,16 @@ def visit_card(vid, created, site, cause, note, sent, done, paid, method):
     ops = db.execute("SELECT c.name, op.price FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id=? ORDER BY op.id", (vid,)).fetchall()
     nurse = "<small>默认</small>"  # IV fluid left to the nurse
     same = "<td colspan=2><small>↑ 同瓶</small>"  # in the bottle of the line above
-    rows = "".join(f'<tr><td>{"↳ " if b else ""}{esc(n)}<td>{dose(qt, u, sp, su)}'
+    rows = "".join(f'<tr><td>{"↳ " if b else ""}{esc(n)}<td>{dose(qt, u, per)}'
                    + (same if b else f'<td>{FLUIDS[fl] if fl is not None else nurse if iv else ""}<td>{f"{ml}ml" if ml else nurse if iv else ""}')
                    + f'<td>{"<small>含于联合用药</small>" if covered else f"¥{cost:.2f}"}'
-                   for n, qt, u, sp, su, fl, ml, cost, iv, covered, b in rxs)
+                   for n, qt, u, per, fl, ml, cost, iv, covered, b in rxs)
     rows += "".join(f"<tr><td>💊💊 {esc(n)}<td><td><td><td>¥{p:.2f}" for n, p in combos)  # 操作费 or 自定价
     rows += "".join(f"<tr><td>🩺 {esc(n)}<td><td><td><td>¥{p:.2f}" for n, p in ops)
-    total = sum(r[7] for r in rxs) + sum(p for _, p in combos) + sum(p for _, p in ops)
+    total = sum(r[6] for r in rxs) + sum(p for _, p in combos) + sum(p for _, p in ops)
     hidden = f"<input type=hidden name=v value={vid}>"
     send = f'<form method=post action=/send_iv>{hidden}<button class="big orange">准备静脉注射</button></form>' \
-        if s == 0 and any(r[8] for r in rxs) else ""
+        if s == 0 and any(r[7] for r in rxs) else ""
     pay = f'''<form method=post action=/pay class=pay>{hidden}
         <button class="big green" name=method value=0>现金结账 ¥{total:.2f}</button>
         <button class="big blue" name=method value=1>电子结账 ¥{total:.2f}</button></form>''' if s < 3 \
@@ -174,7 +173,7 @@ def visit_dialog(pid, name, v=None):
     Ticked drugs and surgeries are the 处方 (see rx.py); the rest stay hidden until searched for."""
     vid, created, site, cause, note, _, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
     key = "edit" if v else "new"  # dialog id, and prefix of its table ids (both dialogs can be on the page)
-    chosen = {d: (q, fl, ml, b) for d, q, fl, ml, b in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle FROM rx WHERE visit_id=?", (vid,))}
+    chosen = {d: rest for d, *rest in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle, dose FROM rx WHERE visit_id=?", (vid,))}
     combos = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
     ops = "".join(row(i, f"o{i}", p is not None, esc(n), amount(f"p{i}", p, "价格（元）", p is not None))
                   for i, n, p in db.execute("""SELECT c.id, c.name, op.price FROM choice c LEFT JOIN op ON op.choice_id = c.id AND op.visit_id = ?
@@ -244,9 +243,9 @@ def prescription(f, vid):
             combos.append((cid, name, fee if price is None else price))
             if price is not None:
                 covered.update((d, cid) for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
-    now = {d: tuple(rest) for d, *rest in db.execute("SELECT id, unit, spec, spec_unit FROM drug")}
+    unit = dict(db.execute("SELECT id, unit FROM drug"))
     iv = {d for d, in db.execute("SELECT id FROM drug WHERE route = 1")}
-    ticked = {did: (fluid, ml) for did, _, _, fluid, ml in ticked_drugs(f)}
+    ticked = {did: (fluid, ml) for did, _, _, fluid, ml, _ in ticked_drugs(f)}
 
     def bottle(did):  # the IV drug whose bottle this one goes in (b<id>, from 添加药剂), followed to the first; itself if none
         path = [did]
@@ -257,9 +256,9 @@ def prescription(f, vid):
             path.append(did)
         return did
     lines = []
-    for did, price, qty, fluid, ml in ticked_drugs(f):
+    for did, price, qty, fluid, ml, per in ticked_drugs(f):
         b = bottle(did) if did in iv else did
-        lines.append((did, qty, price, *now[did], *ticked[b], covered.get(did, 0), b if b != did else None))  # shares b's fluid
+        lines.append((did, qty, price, unit[did], per, *ticked[b], covered.get(did, 0), b if b != did else None))  # shares b's fluid
     ops = []
     for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
         if f"o{sid}" in f:  # ticked; the doctor sets the price
@@ -301,8 +300,8 @@ def save_visit(f):  # POST /visit, from the dialog: new 病史, or (with v) chan
             lines, combos, ops = prescription(f, vid)
             for table in ("rx", "visit_combo", "op"):
                 db.execute(f"DELETE FROM {table} WHERE visit_id=?", (vid,))
-            db.executemany("""INSERT INTO rx(visit_id, drug_id, qty, price, unit, spec, spec_unit, fluid, fluid_ml, covered, bottle)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
+            db.executemany("""INSERT INTO rx(visit_id, drug_id, qty, price, unit, dose, fluid, fluid_ml, covered, bottle)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
             db.executemany("INSERT INTO visit_combo VALUES(?,?,?,?)", [(vid, *x) for x in combos])
             db.executemany("INSERT INTO op(visit_id, choice_id, price) VALUES(?,?,?)", [(vid, *x) for x in ops])
     return back(vid)
@@ -361,6 +360,6 @@ def pay(f):  # POST /pay: 现金结账 (method 0) or 电子结账 (method 1)
     with db:
         if db.execute("UPDATE visit SET paid = datetime('now', 'localtime'), pay_method=? WHERE id=? AND paid IS NULL",
                       (method, int(f["v"]))).rowcount:  # freeze what was charged and written: kept whatever changes later
-            db.execute("""UPDATE rx SET (price, unit, spec, spec_unit) = (SELECT price, unit, spec, spec_unit FROM drug WHERE drug.id = rx.drug_id)
+            db.execute("""UPDATE rx SET (price, unit) = (SELECT price, unit FROM drug WHERE drug.id = rx.drug_id)
                 WHERE visit_id=?""", (int(f["v"]),))
     return back(int(f["v"]))

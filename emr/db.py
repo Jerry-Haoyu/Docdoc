@@ -78,13 +78,17 @@ for table, column, decl in [
         ("patient", "no_disease", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 基础疾病 无 (asked: none); 0 and no entries = 未填写
         ("patient", "no_allergy", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 药物过敏 无; likewise
         ("patient", "history", "TEXT"),                        # 家族史 / 手术或者外伤史 (free text); NULL = nothing written
-        ("drug", "presets", "TEXT"),                           # 常用剂量 in its unit, e.g. "1 2 5"; the first is the default
-        ("drug", "spec", "REAL"), ("drug", "spec_unit", "TEXT"),  # 规格: what one unit holds, e.g. 0.75 g (per 支); NULL = none
-        # a prescription line's own copy of its unit and 规格, frozen with the price when the visit is paid (see RX_LINE), so
-        # editing the drug later doesn't change a paid 病史 (filled in below for lines from before; NULL spec = none)
+        # old, replaced by drug.dose / count below (only read once, to convert): 常用剂量 "1 2 5"; 规格 0.75 g per 支
+        ("drug", "presets", "TEXT"), ("drug", "spec", "REAL"), ("drug", "spec_unit", "TEXT"),
+        # a prescription line's own copy of its unit, frozen with the price when the visit is paid (see RX_LINE), so editing
+        # the drug later doesn't change a paid 病史 (filled in below for lines from before). rx.spec / spec_unit: old, as above
         ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
         # IV: the drug whose bottle this one shares (put in with 添加药剂; same fluid and ml as it); NULL = a bottle of its own
         ("rx", "bottle", "INTEGER"),
+        # A drug's amounts: 单位剂量 (dose) = how much of its unit one 单位 holds, e.g. 0.75 (g); 默认单位数 (count) = how many
+        # 单位 a prescription fills in, e.g. 3; NULL = none. A prescription line's qty is the 总量 in the unit (2.25 g), and its
+        # dose the 单位剂量 it was counted in (3 × 0.75g = 2.25g), NULL = the 总量 was typed in.
+        ("rx", "dose", "REAL"), ("drug", "dose", "REAL"), ("drug", "count", "REAL"),
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
@@ -95,6 +99,18 @@ for table, column, decl in [
         if (table, column) == ("rx", "unit"):  # once, on upgrade: old lines keep the unit their drug has today
             with db:
                 db.execute("UPDATE rx SET unit = (SELECT unit FROM drug WHERE drug.id = rx.drug_id)")
+        if (table, column) == ("drug", "count"):  # once, on upgrade: 规格 (0.75 g per 支) and counts of 支 become a 单位剂量
+            # in g and 总量 in g (3支 -> 3 × 0.75g = 2.25g, priced per g), so every 病史 reads and costs what it did
+            spec = "(SELECT spec FROM drug d WHERE d.id = {}.drug_id AND d.spec > 0 AND d.spec_unit > '')"
+            paid = "(SELECT paid FROM visit WHERE visit.id = rx.visit_id)"
+            with db:
+                db.execute(f"""UPDATE rx SET qty = qty * spec, dose = spec, unit = spec_unit, price = price / spec
+                    WHERE spec > 0 AND spec_unit > '' AND {paid} IS NOT NULL""")  # paid: by its frozen 规格
+                db.execute(f"""UPDATE rx SET qty = qty * {spec.format("rx")}, dose = {spec.format("rx")}
+                    WHERE {spec.format("rx")} IS NOT NULL AND {paid} IS NULL""")  # unpaid: by its drug's
+                db.execute(f"UPDATE combo_drug SET qty = qty * {spec.format('combo_drug')} WHERE {spec.format('combo_drug')} IS NOT NULL")
+                db.execute("UPDATE drug SET dose = spec, unit = spec_unit, price = price / spec, cost = cost / spec WHERE spec > 0 AND spec_unit > ''")
+                db.execute("UPDATE drug SET count = CAST(substr(presets, 1, instr(presets || ' ', ' ') - 1) AS REAL) WHERE presets > ''")
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
     db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
         WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")
@@ -105,11 +121,10 @@ def setting(key):  # "" if never set
     return row[0] if row else ""
 
 
-# A prescription line's price per unit, unit and 规格, as SQL over rx, drug d and visit: the drug's current ones until the
-# visit is paid (a price or unit set after prescribing counts), then the copies pay() froze in rx.
+# A prescription line's price per unit, unit and 单位剂量, as SQL over rx, drug d and visit: the drug's current price and unit
+# until the visit is paid (a price or unit set after prescribing counts), then the copies pay() froze in rx.
 RX_LINE = """CASE WHEN visit.paid IS NULL THEN d.price ELSE rx.price END,
-    CASE WHEN visit.paid IS NULL THEN d.unit ELSE COALESCE(rx.unit, d.unit) END,
-    CASE WHEN visit.paid IS NULL THEN d.spec ELSE rx.spec END, CASE WHEN visit.paid IS NULL THEN d.spec_unit ELSE rx.spec_unit END"""
+    CASE WHEN visit.paid IS NULL THEN d.unit ELSE COALESCE(rx.unit, d.unit) END, rx.dose"""
 
 
 def combo_total(price, fee, drugs):  # what a 联合用药 costs: its 自定价, or its drugs' prices added up + 操作费

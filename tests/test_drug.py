@@ -60,22 +60,18 @@ html = drug_row_page({"id": str(did), "fluids": "1"})
 assert f"name=t{did} onchange=\"tick(this); joinMaybe(this)\" checked" in html and f"name=q{did}" in html and " required" in html and f"name=f{did}" in html
 assert f"name=f{did}" not in drug_row_page({"id": str(did), "fluids": "0"})  # in the 联合用药 form: no IV fluid
 assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
-# 常用剂量: stored tidy, shown as buttons next to the quantity; a drug added from a picker comes ticked at the first (the default)
+# 单位剂量 / 默认单位数: a drug added from a picker comes ticked at its 默认单位数
 from emr.pages.drug import drugs_page
-where = save_drug({"name": "地塞米松", "route": "静脉注射", "unit": "mg", "presets": "5， 10、 2.5", "fluids": "1"})
+where = save_drug({"name": "地塞米松", "route": "静脉注射", "unit": "mg", "count": "5", "fluids": "1"})
 did = int(where.split("id=")[1].split("&")[0])
-assert db.execute("SELECT unit, presets FROM drug WHERE id=?", (did,)).fetchone() == ("mg", "5 10 2.5")
+assert db.execute("SELECT unit, dose, count FROM drug WHERE id=?", (did,)).fetchone() == ("mg", None, 5)
 html = drug_row_page({"id": str(did), "fluids": "1"})
-assert f'name=q{did} type=number step=any min=0 placeholder="mg" value="5"' in html  # ticked at the default
-assert html.count("class=chip") == 3 and 'data-qty="2.5" onclick="preset(this)">2.5mg</button>' in html
-assert "常用 5mg / 10mg / 2.5mg" in drugs_page({}) and 'name=presets value="5 10 2.5"' in drug_page({"id": str(did)})
-save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: no 常用剂量, nothing ticked-in
-assert db.execute("SELECT presets FROM drug WHERE id=?", (did,)).fetchone() == (None,) and "class=chip" not in drug_row_page({"id": str(did)})
-for bad in ("0", "-1 2", "abc", "1 2 3 4 5 6 7 8 9", "nan"):
-    try:
-        save_drug({"name": "y", "route": "口服", "presets": bad})
-        raise AssertionError(bad)
-    except ValueError:
-        pass
+assert f'name=q{did} type=number step=any min=0 placeholder="总量" value="5"' in html and f"name=n{did}" not in html  # no 单位剂量: 5mg
+save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "g", "dose": "0.75", "count": "3"})
+assert "单位剂量 0.75g" in drugs_page({}) and "默认 3 × 0.75g = 2.25g" in drugs_page({})
+assert 'name=dose type=number step=any min=0 value="0.75"' in drug_page({"id": str(did)})
+save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: ticked with nothing filled in
+assert db.execute("SELECT dose, count FROM drug WHERE id=?", (did,)).fetchone() == (None, None)
+assert 'placeholder="总量" value=""' in drug_row_page({"id": str(did)})
 assert combo() == [] and db.execute("SELECT COUNT(*) FROM combo").fetchone() == (0,)
 print("ok")

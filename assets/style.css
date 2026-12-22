@@ -21,13 +21,11 @@ tr:not(:has(.tick:checked)) .addmed,.member .addmed,.samebottle,.member select{d
 tr.joining td{background:#fef9c3}
 .dname{cursor:pointer;user-select:none}.dname:hover{text-decoration:underline dotted}  /* double-click: edit the drug */
 .editdrug{width:min(34em,92vw)}
-.chip{background:#eef2ff;color:#1e40af;border:1px solid #c7d2fe;padding:.1em .5em;margin:0 0 0 .3em;font-size:13px}  /* 常用剂量 */
-.chip:hover{background:#c7d2fe}
 button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:.15em 0}
 .big{width:100%;padding:1em;font-size:1.15em}
 input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}
 .search{width:100%;padding:.6em}
-.qty{width:6.5em}
+.qty,.count{width:6.5em}
 label{display:block;margin:.5em 0}
 small{color:#6b7280}
 .tag{padding:.15em .6em;border-radius:1em;font-size:.85em;white-space:nowrap;color:#fff}

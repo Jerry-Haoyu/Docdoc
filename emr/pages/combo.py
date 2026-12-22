@@ -57,7 +57,7 @@ def combo_page(q):  # GET /combo?id=
 
 
 def save_combo(f):  # POST /combo: new (no id) or changed
-    lines = [(did, qty) for did, _, qty, _, _ in ticked_drugs(f)]
+    lines = [(did, qty) for did, _, qty, *_ in ticked_drugs(f)]
     if not lines:
         raise ValueError("联合用药至少要有一种药")
     group = int(f["group"]) if f.get("group") else None

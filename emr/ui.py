@@ -30,9 +30,9 @@ def num(x):
     return f"{x:g}"
 
 
-def dose(qty, unit, spec=None, spec_unit=None):  # 3支, or with a 规格: 3支 × 0.75g = 2.25g
-    text = f"{num(qty)}{esc(unit or '')}"
-    return text + (f" × {num(spec)}{esc(spec_unit or '')} = {num(qty * spec)}{esc(spec_unit or '')}" if spec else "")
+def dose(qty, unit, per=None):  # 总量 2.25g; counted in 单位剂量 (per): 3 × 0.75g = 2.25g
+    u = esc(unit or "")
+    return (f"{num(qty / per)} × {num(per)}{u} = " if per else "") + f"{num(qty)}{u}"
 
 
 def options(items, selected=None):  # items: [(value, label)]
