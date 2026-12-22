@@ -6,10 +6,13 @@ from ..db import CAUSES, SITES, db, setting, state
 from ..ui import age, esc, num, page, search_box, tag
 from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
+from . import photo
 from .nurse import iv_queue
 
-def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the last 7 × weeks days, today included
-    return f"NOT deleted AND date(created) > date('now', 'localtime', '-{7 * int(weeks)} days')"
+def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the last 7 × weeks days, today included,
+    # and nothing after today (a clock once set ahead): the weekly chart has no slot for it
+    return (f"NOT deleted AND date(created) > date('now', 'localtime', '-{7 * int(weeks)} days') "
+            f"AND date(created) <= date('now', 'localtime')")
 
 
 def pie(title, column, items, weeks):  # visits by visit.<column> as a CSS conic-gradient; values not in items (typed in) count as 其他
@@ -59,6 +62,7 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time
         with db:
             db.execute("INSERT OR REPLACE INTO setting VALUES('data_weeks', ?)", (str(int(q["weeks"])),))
     weeks = int(setting("data_weeks") or 8)
+    photo.open_visit = None  # no 病史 on screen: the phone shows 请先在电脑上打开一个病史
     patients = db.execute("""SELECT p.id, p.name, p.sex, p.dob, v.created, v.iv_sent, v.iv_done, v.paid FROM patient p
         LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND NOT deleted ORDER BY created DESC LIMIT 1)
         WHERE NOT p.deleted ORDER BY v.created IS NOT NULL, v.created DESC""")
@@ -73,7 +77,7 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time
     show = "onclick=\"document.getElementById('{}').showModal()\""
     return page(f'''<div class=portal><div class=col>
 <div class="block data"><h3>数据 <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
-    onchange="this.form.submit()"> 周</small></form></h3>
+    onchange="this.form.requestSubmit()"> 周</small></form></h3>
   <div class=charts>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
   <div class=totals>病人总数 <b>{count("patient WHERE NOT deleted")}</b>　病史总数 <b>{count("visit WHERE NOT deleted")}</b></div></div>
 <div class=block>

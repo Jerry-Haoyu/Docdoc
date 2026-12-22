@@ -92,6 +92,7 @@ function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in t
     t.checked = box.checked;
     if (box.checked) {
       form.elements['q' + id].value = qty;
+      form.elements['q' + id].setCustomValidity('');  // a combo's quantity is always above 0
       const row = t.closest('tr');
       row.hidden = false;
       if (row.parentNode === below.parentNode) { below.after(row); below = row; }

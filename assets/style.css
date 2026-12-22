@@ -8,6 +8,7 @@ table{border-collapse:collapse;width:100%}
 th,td{padding:.45em;border-bottom:1px solid #e5e7eb;text-align:left}
 th{position:sticky;top:0;background:#fff;z-index:1}
 tr{position:relative} a.row::after{content:"";position:absolute;inset:0}  /* whole table row clickable */
+tfoot td{text-align:center;border-bottom:0;padding:.8em}  /* 未找到？点击添加新病人, under the patient list */
 button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;margin:.15em 0}
 .big{width:100%;padding:1em;font-size:1.15em}
 input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}
@@ -30,6 +31,7 @@ button.card{width:100%;text-align:left}button.card:active{filter:brightness(.9)}
 .osm{position:absolute;right:4px;bottom:2px;z-index:1;background:#fffc;padding:0 4px}
 form:not(:has([name=v])) .cam{display:none}  /* camera: no record open on the laptop, nothing to upload to */
 .totals{text-align:right;font-size:13px;color:#4b5563}
+form.inline{display:inline}.weeks{width:4.5em;padding:.1em .3em}  /* 数据 近 [weeks] 周 */
 .bare{background:#fff;padding:0;margin:0}
 /* main portal: two columns of blocks filling the window */
 .portal{display:grid;grid-template-columns:3fr 2fr;gap:1em;height:calc(100vh - 2em)}

@@ -16,7 +16,7 @@ def settings_page(q):
             <input name=name required placeholder="新增{title}"> <button>⊕ 添加</button><ul>{items}</ul></form>'''
     clinic = f'''<form class=card method=post action=/settings/clinic><h3>医院地址</h3>
         <input name=address size=40 value="{esc(setting("clinic_address"))}" onchange="locate(this)" placeholder="如：北京市朝阳区建国路">
-        <input type=hidden name=lat value="{setting("clinic_lat")}"><input type=hidden name=lon value="{setting("clinic_lon")}"> <button>保存</button>
+        <input type=hidden name=lat value="{esc(setting("clinic_lat"))}"><input type=hidden name=lon value="{esc(setting("clinic_lon"))}"> <button>保存</button>
         {map_box(setting("clinic_address"), setting("clinic_lat"), setting("clinic_lon"))}
         <small>新病人的住址会在医院附近（约 30 公里内）的地图上查找</small></form>'''
     return page('<a href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + cards)
@@ -24,8 +24,11 @@ def settings_page(q):
 
 def save_clinic(f):  # POST /settings/clinic: the address, and where the map found it (lat / lon, from the page)
     lat, lon = f.get("lat", ""), f.get("lon", "")
-    if lat and not (-90 <= float(lat) <= 90 and -180 <= float(lon) <= 180):
-        raise ValueError("bad position")
+    if lat or lon:  # both or neither, stored as plain numbers: they go back into pages
+        lat, lon = float(lat), float(lon)  # ValueError if one is missing or not a number
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):  # also refuses nan / inf
+            raise ValueError("bad position")
+        lat, lon = str(lat), str(lon)
     with db:
         db.executemany("INSERT OR REPLACE INTO setting VALUES(?,?)",
                        [("clinic_address", f.get("address", "")), ("clinic_lat", lat), ("clinic_lon", lon)])

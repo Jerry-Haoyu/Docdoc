@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS op(          -- one surgery in a visit, priced by the
 CREATE TABLE IF NOT EXISTS visit_combo(  -- a 联合用药 ticked in a visit, and what it adds to the bill: copied when prescribed,
     visit_id INTEGER NOT NULL REFERENCES visit,  -- so editing or deleting the combo later changes no bill
     combo_id INTEGER NOT NULL,              -- no REFERENCES combo: deleting a combo keeps old bills
-    name TEXT NOT NULL, price REAL NOT NULL,  -- 操作费 (药价合计 mode), or the 自定价, which covers its drugs (rx.covered)
+    name TEXT NOT NULL, price REAL NOT NULL,  -- 操作费 (药价合计 mode), or the 自定价, which covers its drugs (rx.covered = combo_id)
     PRIMARY KEY (visit_id, combo_id));
 """)
 # Columns added since the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it is, so a database made
@@ -80,7 +80,7 @@ for table, column, decl in [
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
-        ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # 1 = paid for by a 自定价 联合用药 (visit_combo), not by itself
+        ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # id of the 自定价 联合用药 (visit_combo) paying for it; 0 = itself
         *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia"))]:  # vital signs, see VITALS; NULL = 未测量
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")

@@ -20,11 +20,12 @@ def patient_form(p=None):  # 新病人, or 修改信息 (p = id, name, sex, dob,
                 f'<label>年龄 <input class=qty name=age type=number min=0 max=149 value="{age(dob) if only_age else ""}"> 岁　'
                 f'或 出生日期 <input name=dob type=date value="{"" if only_age else esc(dob or "")}"></label>'
                 f'<label>电话 <input name=phone type=tel value="{esc(phone or "")}"></label>'
-                f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{near}" value="{esc(address or "")}"></label>'
+                f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{esc(near)}" value="{esc(address or "")}"></label>'
                 f'{map_box()}<button>{"保存" if pid else "创建"}</button></form>')
 
 
 def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog] [&info=1: 修改信息]
+    photo.open_visit = None  # until a 病史 is shown below: the phone must not upload into the last patient's record
     if "id" not in q:
         return patient_form()
     pid = int(q["id"])
@@ -41,7 +42,7 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     vid = int(q.get("v", visits[-1][0])) if visits else None
     now = tag(state(*visits[-1][5:8])) if visits else ""
     delete = f'''<form method=post action=/patient/delete><input type=hidden name=id value={pid}>
-        <button class=red onclick="return confirm('确定删除病人 {esc(name)}？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
+        <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
     head = f'''<a href="/">← 首页</a><div class=card><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
         性别：{esc(sex or "")} · {age(dob)}岁 · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
     history = f'''<div class="card hist"><div><h3>病史 <small>单击查看，双击修改</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div>
@@ -147,7 +148,7 @@ def visit_dialog(pid, name, v=None):
     vid, created, site, cause, note, _, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
     key = "edit" if v else "new"  # dialog id, and prefix of its table ids (both dialogs can be on the page)
     chosen = {d: (q, fl, ml) for d, q, fl, ml in db.execute("SELECT drug_id, qty, fluid, fluid_ml FROM rx WHERE visit_id=?", (vid,))}
-    combos = {c for c, in db.execute("SELECT combo_id FROM visit_combo WHERE visit_id=?", (vid,))}
+    combos = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
     ops = "".join(row(i, f"o{i}", p is not None, esc(n), amount(f"p{i}", p, "价格（元）", p is not None))
                   for i, n, p in db.execute("""SELECT c.id, c.name, op.price FROM choice c LEFT JOIN op ON op.choice_id = c.id AND op.visit_id = ?
                       WHERE c.kind = 'surgery' AND (NOT c.deleted OR op.id IS NOT NULL) ORDER BY c.name""", (vid,)))
@@ -200,15 +201,23 @@ def prescription(f, vid):
     """The dialog's form -> (rx lines, 联合用药, surgeries). A drug or combo already in this visit keeps its old price.
     A ticked combo adds its 操作费, or its 自定价, which then covers its drugs: they are not charged again.
     ponytail: a covered drug is covered at whatever quantity; give extra as a separate visit line if that ever matters."""
-    old_combo = dict(db.execute("SELECT combo_id, price FROM visit_combo WHERE visit_id=?", (vid,)))
-    combos, covered = [], set()
-    for cid, name, price, fee in db.execute("SELECT id, name, price, fee FROM combo").fetchall():
-        if f"c{cid}" in f:
-            combos.append((cid, name, old_combo.get(cid, fee if price is None else price)))
+    old_combo = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
+    old_cover = dict(db.execute("SELECT drug_id, covered FROM rx WHERE visit_id=? AND covered", (vid,)))  # drug -> combo paying for it
+    current = {c: (n, p, fee) for c, n, p, fee in db.execute("SELECT id, name, price, fee FROM combo")}
+    combos, covered = [], {}  # covered: drug id -> the 自定价 combo that pays for it
+    for cid in sorted(current.keys() | old_combo.keys()):
+        if f"c{cid}" not in f:
+            continue
+        if cid in old_combo:  # already in this visit: exactly as prescribed, whatever happened to the combo since (edited, deleted)
+            combos.append((cid, *old_combo[cid]))
+            covered.update((d, c) for d, c in old_cover.items() if c == cid)
+        else:
+            name, price, fee = current[cid]
+            combos.append((cid, name, fee if price is None else price))
             if price is not None:
-                covered |= {d for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,))}
+                covered.update((d, cid) for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
     old = dict(db.execute("SELECT drug_id, price FROM rx WHERE visit_id=?", (vid,)))
-    lines = [(did, qty, old.get(did, price), fluid, ml, did in covered) for did, price, qty, fluid, ml in ticked_drugs(f)]
+    lines = [(did, qty, old.get(did, price), fluid, ml, covered.get(did, 0)) for did, price, qty, fluid, ml in ticked_drugs(f)]
     ops = []
     for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
         if f"o{sid}" in f:  # ticked; the doctor sets the price

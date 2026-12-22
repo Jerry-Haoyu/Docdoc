@@ -63,6 +63,20 @@ save_visit({"id": "1", "v": str(v2), "c2": "on", "t2": "on", "q2": "6"})  # edit
 assert "结账 ¥200.00" in card()
 db.execute("DELETE FROM combo WHERE id = 2")  # deleting the combo leaves the bill as it was
 assert "结账 ¥200.00" in card()
+html = patient_page({"id": "1", "v": str(v2), "edit": "1"})
+assert 'name=c2 onchange="combo(this)" data-fill="[]" checked' in html and "已删除" in html  # still in the dialog, ticked
+save_visit({"id": "1", "v": str(v2), "note": "改错字", "c2": "on", "t2": "on", "q2": "6"})  # re-saved as that dialog sends it
+assert "结账 ¥200.00" in card() and "含于联合用药" in card()  # ... and the bill stays
+save_visit({"id": "1", "v": str(v2), "t2": "on", "q2": "6"})  # unticked: gone; 布洛芬 now charged by itself (6 × ¥1)
+assert "结账 ¥6.00" in card() and "含于联合用药" not in card()
+with db:  # a combo switched to 自定价 after it was prescribed: re-saving keeps the way it was prescribed (fee, drugs charged)
+    db.execute("INSERT INTO combo(id, name, fee) VALUES(3, '炎2', 10)")
+    db.execute("INSERT INTO combo_drug VALUES(3, 2, 6)")
+save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "q2": "6"})
+assert "结账 ¥16.00" in card()
+db.execute("UPDATE combo SET price = 50 WHERE id = 3")
+save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "q2": "6"})
+assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
 # 修改信息: basic info changed in place; an age-only birthday shows as the age again
 from emr.pages.patient import delete_visit, edit_diseases
 add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址"})
@@ -100,6 +114,15 @@ for bad in ({"id": "1", "v": str(v2)}, ):
         raise AssertionError(bad)
     except KeyError:
         pass
+# the phone's upload target: cleared by a patient with no 病史 yet, so it can't be the last patient's record
+from emr.pages import photo
+patient_page({"id": "1"})
+assert photo.open_visit is not None
+db.execute("INSERT INTO patient(id, name) VALUES(9, ?)", ("O'Brien",))
+html = patient_page({"id": "9"})
+assert photo.open_visit is None
+# a name with a quote reaches 删除病人's confirm() as data, so the confirm still appears (and no script can be slipped in)
+assert 'data-name="O&#x27;Brien"' in html and "确定删除病人 ' + this.dataset.name + '？" in html and "确定删除病人 O" not in html
 # deleting a patient hides them, records kept
 delete_patient({"id": "1"})
 try:
