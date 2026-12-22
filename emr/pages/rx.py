@@ -1,6 +1,6 @@
 """Prescription pickers, shared by the 病史 dialog and the 联合用药 form: search boxes whose rows have a tick box
 and an amount, and the code that reads the ticked rows back from the form.
-Form fields per drug: t<id> ticked, n<id> 单位数 and d<id> 单位剂量 (总量 = n × d), f<id> / m<id> IV fluid and ml (left out = 默认: the nurse decides). tick() / typed() / combo() are in app.js."""
+Form fields per drug: t<id> ticked, n<id> 单位数 and d<id> 单位剂量 (总量 = d × n), f<id> / m<id> IV fluid and ml (left out = 默认: the nurse decides). tick() / typed() / combo() are in app.js."""
 import json
 
 from ..db import FLUID_ML, FLUIDS, ROUTES, combo_total, db
@@ -30,8 +30,8 @@ def split(qty, per):  # a 总量 -> (单位数, 单位剂量): counted in the dr
 
 def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None):
     """One drug in a picker; chosen: (总量, fluid, ml, bottle, 单位剂量 it was counted in) if ticked, else None. The amount is two
-    boxes, 单位数 (n<id>) × 单位剂量 (d<id>), and their 总量, worked out by update() in app.js. They start at the drug's 默认单位数
-    (count; filled in by tick()) and 单位剂量 (per; 1 if it has none), and can be changed for this prescription.
+    boxes, 单位剂量 (d<id>) × 单位数 (n<id>), and their 总量, worked out by update() in app.js. They start at the drug's 单位剂量
+    (per; 1 if it has none) and 默认单位数 (count; filled in by tick()), and can be changed for this prescription.
     Double-clicking the name edits the drug's own (editDrug())."""
     qty, fl, ml, bottle, used = chosen or (None,) * 5  # bottle: see below
     u = esc(unit or "")
@@ -47,8 +47,8 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None):
     edit = (f'<span class=dname{" draggable=true" if iv else ""} ondblclick="editDrug(this)" title="{"拖到已勾选的药品上：同瓶；" if iv else ""}双击修改单位、单位剂量、默认单位数" data-name="{esc(name)}" '
             f'data-unit="{u}" data-per="{num(per) if per else ""}" data-count="{num(count) if count else ""}" data-fluids={int(fluids)}>{esc(name)}</span>')
     return row(i, f"t{i}", chosen is not None, edit + (f"<br><small>{esc(maker)}</small>" if maker else ""),
-               ("<small class=lbl>剂量</small>" if iv and fluids else "") + f'<span class=dose>{amount(f"n{i}", n, "单位数", chosen is not None, positive=True)} × <input class=per name=d{i} type=number step=any min=0 '
-               f'placeholder="单位剂量" value="{num(each)}" oninput="typed(this)" data-positive=1{on}>{u} = <output>{num(qty) if qty is not None else "—"}</output>{u}</span>',
+               ("<small class=lbl>剂量</small>" if iv and fluids else "") + f'<span class=dose><input class=per name=d{i} type=number step=any min=0 placeholder="单位剂量" value="{num(each)}" oninput="typed(this)" data-positive=1{on}>{u}'
+               f' × {amount(f"n{i}", n, "单位数", chosen is not None, positive=True)} = <output>{num(qty) if qty is not None else "—"}</output>{u}</span>',
                fluid, attrs=(f" data-count={num(count)}" if count else "")
                + (f" data-bottle={bottle} class=member" if bottle and iv else ""))
 
@@ -111,7 +111,7 @@ def ticked_drugs(f):
         if not 0 < each < 1e6:  # also refuses nan
             raise ValueError("bad 单位剂量")
         qty = round(float(f[f"n{did}"]) * each, 6)  # KeyError (-> 400) if ticked without a quantity
-        per = each if per or each != 1 else None  # a drug without one, left at 1: just the 总量, not 12 × 1粒
+        per = each if per or each != 1 else None  # a drug without one, left at 1: just the 总量, not 1粒 × 12
         if not 0 < qty < 10000:
             raise ValueError("bad quantity")
         fluid, ml = (int(f[k]) if route == 1 and k in f else None for k in (f"f{did}", f"m{did}"))  # None = 默认

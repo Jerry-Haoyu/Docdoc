@@ -30,7 +30,7 @@ button{font:inherit;padding:.45em .9em;border:0;border-radius:6px;background:#25
 input,select,textarea{font:inherit;padding:.35em;border:1px solid #ccc;border-radius:5px}
 .search{width:100%;padding:.6em}
 .qty{width:6.5em}
-.dose{white-space:nowrap}.dose input{width:3.4em;padding:.25em .3em;font-size:14px}  /* a drug's 单位数 × 单位剂量 = 总量 */
+.dose{white-space:nowrap}.dose input{width:3.4em;padding:.25em .3em;font-size:14px}  /* a drug's 单位剂量 × 单位数 = 总量 */
 .lbl{display:block;font-size:11px;color:#9ca3af;line-height:1.3}  /* 剂量 | 溶媒, over the boxes of an IV drug */
 .pick td:has(>select){border-left:1px solid #d1d5db}.pick td>select{font-size:13px}
 .pick td:has(.dname){min-width:7em}

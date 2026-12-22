@@ -177,7 +177,7 @@ function editDrug(name) {
     <label>单位 <input class=qty name=unit placeholder="g / 粒 / 片"></label>
     <label>单位剂量 <input class=qty name=dose type=number step=any min=0 placeholder="如 0.75"></label>
     <label>默认单位数 <input class=qty name=count type=number step=any min=0 placeholder="如 3"></label>
-    <p><small>开处方时：单位数 × 单位剂量 = 总量；两个数都可以在处方里修改</small></p>
+    <p><small>开处方时：单位剂量 × 单位数 = 总量；两个数都可以在处方里修改</small></p>
     <p class=pay><button type=button class=green>保存</button><button type=button class=gray>取消</button></p>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
   const f = name => dialog.querySelector(`[name=${name}]`);
@@ -222,6 +222,10 @@ function turn(button) {
   for (const b of data.querySelectorAll('.totals button')) b.disabled = !b.disabled;
   const page = data.querySelector('[name=page]');  // changing 周 stays on this page
   page.value = 3 - page.value;
+}
+// Drug forms: the unit in the labels and the example is the one in the 单位 box
+function showUnit(input) {
+  for (const u of input.form.querySelectorAll('.u')) u.textContent = input.value.trim() || '单位';
 }
 // Home page: 未找到？点击添加新病人 takes a Chinese name typed in the patient search along to the new-patient form
 function newPatient(link) {
@@ -301,7 +305,7 @@ function typed(input) {  // typing a quantity ticks the row; clearing it unticks
   if (input.matches('.qty')) row.querySelector('.tick').checked = input.value !== '';
   update(row);
 }
-function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位数 × 单位剂量
+function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位剂量 × 单位数
   const on = row.querySelector('.tick').checked, n = row.querySelector('.qty'), per = row.querySelector('.per');
   for (const el of [n, per]) {
     if (!el) continue;

@@ -60,19 +60,19 @@ assert 'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-
 assert f'name=d{cef} type=number step=any min=0 placeholder="单位剂量" value="1"' in html  # no 单位剂量: 单位数 × 1
 assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3"}) == f"/drug/row?id={cef}&fluids=1"
 assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 8)
-row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 3 × 0.75g = 2.25g
-assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and "g = <output>2.25</output>g" in row
+row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 0.75g × 3 = 2.25g
+assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and " = <output>2.25</output>g" in row and row.index("name=d") < row.index("name=n")
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})  # × the drug's 单位剂量
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
-assert "<td>4 × 0.75g = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per g: 3g × ¥8
-assert "头孢呋辛 4 × 0.75g = 3g" in iv_lines(v4)  # the nurse sees the same
+assert "<td>0.75g × 4 = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per g: 3g × ¥8
+assert "头孢呋辛 0.75g × 4 = 3g" in iv_lines(v4)  # the nurse sees the same
 assert 'placeholder="单位数" value="4"' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": "1"})  # counted in ones
-assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (2, 1) and "<td>2 × 1g = 2g<td>" in card4()
+assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (2, 1) and "<td>1g × 2 = 2g<td>" in card4()
 # 单位剂量 changed for this prescription only: the drug keeps its own
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": "0.5"})
-assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (1, 0.5) and "<td>2 × 0.5g = 1g<td>" in card4()
-assert db.execute("SELECT dose FROM drug WHERE id=?", (cef,)).fetchone() == (0.75,) and "2 × 0.5g = 1g" in iv_lines(v4)
+assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (1, 0.5) and "<td>0.5g × 2 = 1g<td>" in card4()
+assert db.execute("SELECT dose FROM drug WHERE id=?", (cef,)).fetchone() == (0.75,) and "0.5g × 2 = 1g" in iv_lines(v4)
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})
 assert 'placeholder="单位剂量" value="0.5"' in html.split("<dialog id=edit>")[1] and 'placeholder="单位剂量" value="0.75"' in html.split("<dialog id=edit>")[0]  # 新增病史: the drug's
 for bad in ("0", "-1", "nan", "inf", "abc"):
@@ -82,13 +82,13 @@ for bad in ("0", "-1", "nan", "inf", "abc"):
     except ValueError:
         pass
 db.execute("UPDATE drug SET maker = '<厂>' WHERE id=?", (cef,))  # 厂商: in the record, for the nurse, and in the pickers
-assert "头孢呋辛 <small>&lt;厂&gt;</small>" in card4() and "头孢呋辛（&lt;厂&gt;） 2 × 0.5g" in iv_lines(v4)
+assert "头孢呋辛 <small>&lt;厂&gt;</small>" in card4() and "头孢呋辛（&lt;厂&gt;） 0.5g × 2" in iv_lines(v4)
 assert "<br><small>&lt;厂&gt;</small>" in drug_row_page({"id": str(cef), "fluids": "1"})
 db.execute("UPDATE drug SET maker = NULL WHERE id=?", (cef,))
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})
 pay({"v": str(v4), "method": "1"})
 save_drug({"id": str(cef), "name": "头孢呋辛", "route": "静脉注射", "unit": "mg", "dose": "1.5", "price": "30"})  # changed after paying
-assert "<td>4 × 0.75g = 3g<td>" in card4() and "已结账（电子）¥24.00" in card4() and "4 × 0.75g = 3g" in iv_lines(v4)  # frozen
+assert "<td>0.75g × 4 = 3g<td>" in card4() and "已结账（电子）¥24.00" in card4() and "0.75g × 4 = 3g" in iv_lines(v4)  # frozen
 for bad in ({"dose": "0"}, {"count": "-1"}, {"dose": "nan"}, {"count": "inf"}, {"dose": "abc"}):
     for save in (save_defaults, save_drug):
         try:

@@ -3,22 +3,29 @@ from ..db import ROUTES, change, db, one
 from ..ui import dose, esc, num, options, page
 from .rx import drug_row
 
-AMOUNT_HINT = "<small>开处方时：单位数 × 单位剂量 = 总量，如 3 × 0.75g = 2.25g；两个数都可以在处方里修改（没有填单位剂量的按 1 计）</small>"
+
+def unit_text(unit):  # the drug's unit in a label; follows what is typed in the form's 单位 box (showUnit() in app.js)
+    return f"<span class=u>{esc(unit or '单位')}</span>"
+
+
+def amount_hint(unit=""):
+    u = unit_text(unit)
+    return f"<small>开处方时：单位剂量 × 单位数 = 总量，如 0.75{u} × 3 = 2.25{u}；两个数都可以在处方里修改（没有填单位剂量的按 1 计）</small>"
 
 
 def new_drug_dialog():
     """种类 and 名字 are required; the gray boxes are optional. Opened from a drug picker (openDrug() in app.js), createDrug() saves
     the drug without leaving the page and puts it, ticked, in that picker; otherwise it is an ordinary form."""
     kinds = " / ".join(ROUTES)
-    return f'''<dialog id=newdrug><form method=post action=/drug onsubmit="createDrug(event)">
+    return f'''<dialog id=newdrug><form method=post action=/drug onsubmit="createDrug(event)" onreset="setTimeout(() => showUnit(this.elements.unit))">
 <div class=head><h2>新增药品</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
 <div class=grid2><input name=route list=routes required pattern="{"|".join(ROUTES)}" title="{kinds}" placeholder="🔍 种类：{kinds}" autocomplete=off>
   <input name=name required placeholder="名字"></div>
 <div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价（元/单位）">
-  <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit placeholder="单位：g / mg / 粒 / 片 / 支">
+  <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit oninput="showUnit(this)" placeholder="单位：g / mg / 粒 / 片 / 支">
   <input name=dose type=number step=any min=0 placeholder="单位剂量，如 0.75"><input name=count type=number step=any min=0 placeholder="默认单位数，如 3">
   <textarea name=note rows=2 placeholder="说明"></textarea></div>
-<p>{AMOUNT_HINT}</p>
+<p>{amount_hint()}</p>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''
 
@@ -39,20 +46,20 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
 def drug_page(q):  # edit one drug
     did, name, maker, unit, route, price, cost, note, per_unit, count = one(
         "SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),))
-    per = esc(unit or "单位")
+    per = unit_text(unit)
     return page(f'''<a href="/">← 首页</a><form class=card method=post action=/drug><h2>编辑药品</h2>
         <input type=hidden name=id value={did}>
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
         <label>厂商 <input name=maker value="{esc(maker or "")}"></label>
-        <label>单位 <input name=unit value="{esc(unit)}" placeholder="g / mg / 粒 / 片 / 支"> <small>总量和单价都按这个单位</small></label>
+        <label>单位 <input name=unit oninput="showUnit(this)" value="{esc(unit)}" placeholder="g / mg / 粒 / 片 / 支"> <small>总量和单价都按这个单位</small></label>
         <label>单位剂量 <input class=qty name=dose type=number step=any min=0 value="{num(per_unit) if per_unit else ""}" placeholder="如 0.75"> {per}
           <small>可不填</small></label>
         <label>默认单位数 <input class=qty name=count type=number step=any min=0 value="{num(count) if count else ""}" placeholder="如 3">
           <small>可不填</small></label>
-        <p>{AMOUNT_HINT}</p>
+        <p>{amount_hint(unit)}</p>
         <label>单价（元/{per}） <input name=price type=number step=any min=0 value="{num(price)}"></label>
-        <label>成本（元/单位） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
+        <label>成本（元/{per}） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
         <label>说明<br><textarea name=note rows=4 cols=50>{esc(note or "")}</textarea></label>
         <button>保存</button> <button class=red formaction=/drug/delete formnovalidate
         onclick="return confirm('确定删除该药品？')">删除药品</button></form>''')

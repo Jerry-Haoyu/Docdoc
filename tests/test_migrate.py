@@ -52,7 +52,7 @@ from emr.db import RX_LINE
 d = emr.db.db
 assert d.execute("SELECT unit, dose, count, price, cost FROM drug ORDER BY id").fetchall() == [("g", 0.75, 3, 8, 4), ("粒", None, 2, 1, None)]
 lines = d.execute(f"SELECT rx.qty, {RX_LINE} FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id ORDER BY rx.id").fetchall()
-assert lines == [(2, 16, "g", 0.5), (2.25, 8, "g", 0.75), (2, 1, "粒", None)]  # 4 × 0.5g = 2g, 3 × 0.75g = 2.25g, 2粒
+assert lines == [(2, 16, "g", 0.5), (2.25, 8, "g", 0.75), (2, 1, "粒", None)]  # 0.5g × 4 = 2g, 0.75g × 3 = 2.25g, 2粒
 assert [q * p for q, p, *_ in lines] == [32, 18, 2]  # what they cost before: 4 × ¥8, 3 × ¥6, 2 × ¥1
 assert d.execute("SELECT qty, bottle FROM combo_drug ORDER BY drug_id").fetchall() == [(1.5, None), (6, None)]  # 2支 -> 1.5g
 print("ok")

@@ -55,9 +55,9 @@ check('no highlight left', await ev(`document.querySelectorAll('.dropinto').leng
 check('oral not draggable', await ev(`document.querySelector('#new tr[data-id="5"] .dname').draggable`), false);
 await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
 check('saved together', await ev(`document.querySelector('.card table').innerText.replace(/\\s+/g,' ')`),
-  '项目 剂量 溶媒 溶媒量 金额 头孢 3 × 0.75g = 2.25g 5%葡萄糖 250ml ¥2.25 ↳ 地塞米松 5g ↑ 同瓶 ¥5.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
+  '项目 剂量 溶媒 溶媒量 金额 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥2.25 ↳ 地塞米松 5g ↑ 同瓶 ¥5.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
 await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(500); await open('/nurse');
-check('nurse sees the bottle', await ev(`document.querySelector('.wait p').innerText`), '头孢 3 × 0.75g = 2.25g + 地塞米松 5g + 维生素C 1g + 5%葡萄糖 250ml\n利巴韦林 1g');
+check('nurse sees the bottle', await ev(`document.querySelector('.wait p').innerText`), '头孢 0.75g × 3 = 2.25g + 地塞米松 5g + 维生素C 1g + 5%葡萄糖 250ml\n利巴韦林 1g');
 // 联合用药: dragged together there, together when the combo is ticked in a 病史
 await open('/combos');
 await ev(`document.getElementById('newcombo').showModal()`);
@@ -117,14 +117,14 @@ await open('/'); const shown = () => ev(`[...document.querySelectorAll('.pages >
 await ev(`document.querySelector('[title="下一页"]').click()`); check('> shows the second page of 数据', await shown(), 'hidden,visible');
 await ev(`document.querySelector('.data [name=weeks]').onchange()`); await sleep(700); check('and changing 周 stays on it', await shown(), 'hidden,visible');
 await ev(`document.querySelector('[title="上一页"]').click()`); check('< goes back', await shown(), 'visible,hidden');
-} else {  // 单位数 × 单位剂量 = 总量
+} else {  // 单位剂量 × 单位数 = 总量
 const v = (c, i=1) => ev(`${row(i)}.querySelector('.${c}').value`);
 const type = (c, x) => ev(`(()=>{const e=${row(1)}.querySelector('.${c}'); e.value='${x}'; e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
 const vals = async () => [await v('qty'), await v('per'), await ev(`${row(1)}.querySelector('output').textContent`), await ev(`${row(1)}.querySelector('.tick').checked`)];
 await open('/p?id=1');
 await ev(`document.getElementById('new').showModal(); [1,2,3,4].forEach(i=>{const r=document.querySelector('#newiv tr[data-id="'+i+'"]'); r.hidden=false; if(i<4) r.querySelector('.tick').click()}); ${row(3)}.querySelector('.qty').value=1; join(${row(2)},${row(1)})`);
 check('prefilled', await vals(), ['3','0.75','2.25',true]);
-await type('per','0.5'); check('a drug without 单位剂量 has both boxes', await ev(`[...${row(2)}.querySelectorAll('.dose input')].map(x => x.value).join() + '=' + ${row(2)}.querySelector('output').textContent`), '5,1=5');
+await type('per','0.5'); check('a drug without 单位剂量 has both boxes', await ev(`[...${row(2)}.querySelectorAll('.dose input')].map(x => x.value).join() + '=' + ${row(2)}.querySelector('output').textContent`), '1,5=5');
 check('per edited', await vals(), ['3','0.5','1.5',true]);
 await type('qty','4'); check('count edited', await vals(), ['4','0.5','2',true]);
 await type('per',''); check('per cleared: still ticked, total empty', await vals(), ['4','','—',true]);
@@ -143,7 +143,14 @@ await ev(`openDrug(document.querySelector('#new .adddrug'),'new','静脉注射',
 check('no sideways scroll', await ev(`(()=>{const s=document.querySelector('#newiv').closest('.scroll'); return s.scrollWidth<=s.clientWidth})()`), true);
 await type('per','0.5'); await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
 
-check('saved with its own 单位剂量 and 厂商', await ev(`document.querySelector('.card table').innerText.includes('2 × 0.5g = 1g') && document.querySelector('.card table').innerText.includes('华北制药')`), true);
+check('saved with its own 单位剂量 and 厂商', await ev(`document.querySelector('.card table').innerText.includes('0.5g × 2 = 1g') && document.querySelector('.card table').innerText.includes('华北制药')`), true);
+const units = f => ev(`[...new Set([...document.querySelectorAll('${f} .u')].map(u => u.textContent))].join()`);
+const unit = (f, x) => ev(`(()=>{const u=document.querySelector('${f} [name=unit]'); u.value='${x}'; u.dispatchEvent(new Event('input'))})()`);
+await open('/drug?id=1'); check('edit page: the drug\'s unit', await units('form'), 'g');
+await unit('form', '支'); check('follows 单位 as typed', await units('form'), '支');
+await unit('form', ''); check('no unit', await units('form'), '单位');
+await open('/drugs'); await unit('#newdrug', 'mg'); check('新增药品 too', await units('#newdrug'), 'mg');
+await ev(`document.querySelector('#newdrug form').reset()`); await sleep(50); check('and back when emptied', await units('#newdrug'), '单位');
 }
 ws.close();
 process.exit(bad ? 1 : 0);

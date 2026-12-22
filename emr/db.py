@@ -87,7 +87,7 @@ for table, column, decl in [
         ("rx", "bottle", "INTEGER"), ("combo_drug", "bottle", "INTEGER"),  # a combo's drugs likewise: put together when it is ticked
         # A drug's amounts: 单位剂量 (dose) = how much of its unit one 单位 holds, e.g. 0.75 (g); 默认单位数 (count) = how many
         # 单位 a prescription fills in, e.g. 3; NULL = none. A prescription line's qty is the 总量 in the unit (2.25 g), and its
-        # dose the 单位剂量 it was counted in (3 × 0.75g = 2.25g), NULL = just the 总量.
+        # dose the 单位剂量 it was counted in (0.75g × 3 = 2.25g), NULL = just the 总量.
         ("rx", "dose", "REAL"), ("drug", "dose", "REAL"), ("drug", "count", "REAL"),
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
@@ -100,7 +100,7 @@ for table, column, decl in [
             with db:
                 db.execute("UPDATE rx SET unit = (SELECT unit FROM drug WHERE drug.id = rx.drug_id)")
         if (table, column) == ("drug", "count"):  # once, on upgrade: 规格 (0.75 g per 支) and counts of 支 become a 单位剂量
-            # in g and 总量 in g (3支 -> 3 × 0.75g = 2.25g, priced per g), so every 病史 reads and costs what it did
+            # in g and 总量 in g (3支 -> 0.75g × 3 = 2.25g, priced per g), so every 病史 reads and costs what it did
             spec = "(SELECT spec FROM drug d WHERE d.id = {}.drug_id AND d.spec > 0 AND d.spec_unit > '')"
             paid = "(SELECT paid FROM visit WHERE visit.id = rx.visit_id)"
             with db:

@@ -64,6 +64,11 @@ assert fill() == {51: None, 52: 51, 53: 51, 54: None, 2: None} and "↳ 乙 5mg"
 db.execute("UPDATE drug SET deleted = 1 WHERE id = 51")  # the bottle's first drug deleted since: the others stay together
 assert sorted(fill().items(), key=str) in ([(2, None), (52, None), (53, 52), (54, None)], [(2, None), (52, 53), (53, None), (54, None)])
 delete_combo({"id": str(cid)})
+# the edit page speaks in the drug's own unit, example included
+db.execute("INSERT INTO drug(id, name, unit, route) VALUES(61, '戊', '<片>', 0)")
+page = drug_page({"id": "61"})
+assert page.count("<span class=u>&lt;片&gt;</span>") == 5 and "0.75g" not in page  # 单位剂量, 单价, 成本, and twice in the example
+db.execute("DELETE FROM drug WHERE id = 61")
 # ➕未找到需要的药物？添加, always next to each drug picker's search box: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
 from emr.pages.drug import drug_row_page
 from emr.pages.rx import drug_pickers
@@ -82,9 +87,9 @@ where = save_drug({"name": "地塞米松", "route": "静脉注射", "unit": "mg"
 did = int(where.split("id=")[1].split("&")[0])
 assert db.execute("SELECT unit, dose, count FROM drug WHERE id=?", (did,)).fetchone() == ("mg", None, 5)
 html = drug_row_page({"id": str(did), "fluids": "1"})
-assert f'name=n{did} type=number step=any min=0 placeholder="单位数" value="5"' in html and 'placeholder="单位剂量" value="1"' in html  # no 单位剂量: 5 × 1mg
+assert f'name=n{did} type=number step=any min=0 placeholder="单位数" value="5"' in html and 'placeholder="单位剂量" value="1"' in html  # no 单位剂量: 1mg × 5
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "g", "dose": "0.75", "count": "3"})
-assert "单位剂量 0.75g" in drugs_page({}) and "默认 3 × 0.75g = 2.25g" in drugs_page({})
+assert "单位剂量 0.75g" in drugs_page({}) and "默认 0.75g × 3 = 2.25g" in drugs_page({})
 assert 'name=dose type=number step=any min=0 value="0.75"' in drug_page({"id": str(did)})
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: ticked with nothing filled in
 assert db.execute("SELECT dose, count FROM drug WHERE id=?", (did,)).fetchone() == (None, None)
