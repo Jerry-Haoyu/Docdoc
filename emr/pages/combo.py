@@ -20,7 +20,7 @@ def combo_form(cid=None, name="", chosen=None, group=None, price=None, fee=0):
     groups = db.execute("SELECT id, name FROM choice WHERE kind = 'combo_group' AND (NOT deleted OR id = ?) ORDER BY id", (group,))
     custom = price is not None
     # typing in a price box picks its mode
-    return f'''<form method=post action=/combo{' data-autosave=on data-back=/combos' if cid else ''} onkeydown="return event.key != 'Enter' || event.isComposing">
+    return f'''<form method=post action=/combo{' data-autosave=on data-back=/combos' if cid else ''}>
 {f"<input type=hidden name=id value={cid}>{SAVED}" if cid else ""}<div class=pricing><input class=search name=name required placeholder="名称，如：炎1" value="{esc(name)}">
 <select name=group><option value="">未分类</option>{options(groups, group)}</select></div>
 <div class=pricing><b>价格：</b><label><input type=radio name=mode value=sum{"" if custom else " checked"}> 药价合计 + 操作费

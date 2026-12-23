@@ -204,7 +204,6 @@ function editDrug(name) {
   const values = () => ['unit', 'dose', 'count', 'price'].map(k => f(k).value).join('|'), before = values(), save = dialog.querySelector('.x');
   dialog.oncancel = e => { e.preventDefault(); save.click(); };  // Esc
   dialog.onclose = () => dialog.remove();
-  dialog.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } };  // Enter closes and saves, not the 病史
   save.onclick = async () => {
     if (values() === before) return dialog.close();
     if (![...dialog.querySelectorAll('input')].every(i => i.checkValidity())) {
@@ -354,12 +353,20 @@ document.addEventListener('beforeinput', e => {  // 日期: the first key clears
 document.addEventListener('focusout', e => {  // ... and left empty, it comes back
   if (e.target.matches?.('.when') && !e.target.value.trim()) e.target.value = e.target.defaultValue;
 });
-function enterCloses(e) {  // 病史 dialog: Enter anywhere saves and closes, like Esc; Shift+Enter = a new line in a text box
+document.addEventListener('keydown', e => {  // Enter: on to the next box of the same form; Shift+Enter: a new line in a text box
+  const from = e.target;
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;  // Chinese input: Enter picks the word (229: Safari)
-  if (e.target.matches('textarea') && e.shiftKey || e.target.type === 'submit') return;
-  e.preventDefault();
-  if (!e.repeat) done(e.currentTarget);  // repeat: still held down from opening the dialog
-}
+  if (!from.matches?.('input:not([type=submit]), textarea') || from.matches('textarea') && e.shiftKey) return;
+  const scope = from.closest('dialog, form');
+  if (!scope) return;  // the home page's search boxes: each on its own
+  const next = [...scope.querySelectorAll('input:not([type=checkbox], [type=radio], [type=hidden]), textarea')].find(
+    el => from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING && el.offsetWidth && !el.disabled && !el.readOnly);
+  // the last box: Enter adds a line, or sends a plain form (设置, 新病人); never one that saves itself, or has drugs to tick
+  if (next || !from.matches('textarea') && scope.querySelector('.pick, .saved')) e.preventDefault();
+  if (!next || e.repeat) return;  // repeat: held down
+  next.focus();
+  if (next.matches('input')) next.select();  // as Tab does
+});
 document.addEventListener('DOMContentLoaded', () => {
   for (const form of autosaved()) {
     form.saved = fields(form).toString();

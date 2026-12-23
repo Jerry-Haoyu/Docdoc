@@ -248,9 +248,9 @@ def visit_dialog(pid, name, v=None):
     # autosave (app.js): a 处方 the nurse can already see, or that is paid, is saved only when the dialog is closed, never half typed
     mode = "new" if not v else "close" if sent or paid else "on"
     note_saved = "<small class=saved>{}：关闭时才保存</small>".format("已结账" if paid else "护士已收到") if mode == "close" else SAVED
-    return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}" onkeydown="enterCloses(event)">
+    return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}">
 <input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
-<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"} <small>Enter 保存并关闭，Shift+Enter 换行</small></h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
+<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"} <small>Enter 下一格，Shift+Enter 换行，Esc 保存并关闭</small></h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
 <p><label>日期 <input name=created class=when value="{(created or str(datetime.now()))[:16]}" pattern="{WHEN}" title="如 2025-3-5 14:30，或只写日期 2025-3-5" autocomplete=off></label>
   <small>直接输入即可改成任何时间，如 2025-3-5 14:30，或只写日期</small></p>{"" if v else last_rx(pid)}
 <div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>

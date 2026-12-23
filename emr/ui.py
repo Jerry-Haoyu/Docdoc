@@ -52,7 +52,7 @@ def search_box(kind, tbody, placeholder, drop=False):
     # filters the rows of <tbody id=tbody> as you type; kind: see search.SOURCES
     # drop=True: a dropdown, showing nothing while the box is empty (rows already given a quantity always stay)
     return (f'<input class=search data-kind={kind} data-tbody={tbody} {"data-drop=1" if drop else ""} placeholder="🔍 {placeholder}" '
-            f'autocomplete=off oninput="filter(this)" onkeydown="return event.key != \'Enter\' || event.isComposing">')
+            f'autocomplete=off oninput="filter(this)">')
 
 
 def page(body, refresh=False, title="小诊所"):
