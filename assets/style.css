@@ -42,7 +42,7 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 .head{display:flex;justify-content:space-between;align-items:center;gap:.5em}
 .head .search{flex:1;width:auto}
 .pay{display:flex;gap:1em}
-.wait{display:block;background:#fdba74;color:#222}
+.wait{display:block;background:#fdba74;color:#222}.skin,.skin small{background:#dc2626;color:#fff}  /* skin: 皮试 first */
 /* nurse's phone: everything large, the drugs above all */
 .nurse{font-size:20px}.nurse .head button{white-space:nowrap}.nurse b{font-size:24px}.nurse small{font-size:17px}.nurse p{font-size:22px;line-height:1.5;margin:.5em 0}
 button.card{width:100%;text-align:left}button.card:active{filter:brightness(.9)}  /* nurse: the whole card is the button */

@@ -159,8 +159,8 @@ def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two 
 
 
 def visit_card(vid):
-    created, site, cause, note, sent, done, paid, method = one(
-        "SELECT created, site, cause, note, iv_sent, iv_done, paid, pay_method FROM visit WHERE id=?", (vid,))
+    created, site, cause, note, sent, done, paid, method, skin = one(
+        "SELECT created, site, cause, note, iv_sent, iv_done, paid, pay_method, skin FROM visit WHERE id=?", (vid,))
     s = state(sent, done, paid)
     rxs = [(esc(n) + (f" <small>{esc(m)}</small>" if m else ""), qt, u, per, fl, ml, 0 if covered else qt * price, iv, covered, b) for n, m, qt, price, u, per, fl, ml, iv, covered, b in db.execute(
         f"""SELECT d.name, d.maker, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered, rx.bottle
@@ -178,14 +178,15 @@ def visit_card(vid):
     rows += "".join(f"<tr><td>🩺 {esc(n)}<td><td><td><td>¥{p:.2f}" for n, p in ops)
     total = sum(r[6] for r in rxs) + sum(p for _, p in combos) + sum(p for _, p in ops)
     hidden = f"<input type=hidden name=v value={vid}>"
-    send = f'<form method=post action=/send_iv>{hidden}<button class="big orange">准备静脉注射</button></form>' \
+    send = f'<form method=post action=/send_iv class=pay>{hidden}<button class="big orange">准备静脉注射</button><button class="big red" name=skin value=1>先皮试，再静脉注射</button></form>' \
         if s == 0 and any(r[7] for r in rxs) else ""
+    test = {1: '<span class="tag red">等待皮试</span> ', 2: '<span class="tag green">皮试通过</span> '}.get(skin, "")
     how = f"（{PAY_METHODS[method]}）" if method is not None else ""
     pay = f'''<form method=post action=/pay class=pay>{hidden}
         <button class="big green" name=method value=0>现金结账 ¥{total:.2f}</button>
         <button class="big blue" name=method value=1>电子结账 ¥{total:.2f}</button></form>''' if s < 3 \
         else f"<p>已结账{how}¥{total:.2f}</p>"
-    return f'''<div class=card><div class=head><h3>病史 {created[:16]}</h3>{tag(s)}</div>
+    return f'''<div class=card><div class=head><h3>病史 {created[:16]}</h3><span>{test}{tag(s)}</span></div>
         <p>{vitals_text(vid)}</p>
         <p>疾病定位：<b>{esc(site or "")}</b> · 疾病成因：<b>{esc(cause or "")}</b></p><p class=dx-text>{esc(note or "")}</p>
         <table><tr><th>项目<th>剂量<th>溶媒<th>溶媒量<th>金额{rows}</table><br>{send}{pay}
@@ -362,10 +363,10 @@ def edit_diseases(f):  # POST /disease (基础疾病 / 药物过敏): ✕ remove
     return f"/p?id={pid}"
 
 
-def send_iv(f):  # POST /send_iv (准备静脉注射): puts the visit in the nurse queue
+def send_iv(f):  # POST /send_iv (准备静脉注射): puts the visit in the nurse queue; skin=1 (先皮试): for a 皮试 first
     with db:
-        db.execute("""UPDATE visit SET iv_sent = datetime('now', 'localtime') WHERE id=? AND iv_sent IS NULL AND paid IS NULL
-            AND EXISTS (SELECT 1 FROM rx JOIN drug d ON d.id = drug_id WHERE visit_id = visit.id AND d.route = 1)""", (int(f["v"]),))
+        db.execute("""UPDATE visit SET iv_sent = datetime('now', 'localtime'), skin = ? WHERE id=? AND iv_sent IS NULL AND paid IS NULL
+            AND EXISTS (SELECT 1 FROM rx JOIN drug d ON d.id = drug_id WHERE visit_id = visit.id AND d.route = 1)""", (1 if f.get("skin") == "1" else None, int(f["v"])))
     return back(int(f["v"]))
 
 

@@ -55,7 +55,7 @@ POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone"
          "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "kind": "家族史", "text": "无"}],
          "/visit": [VISIT, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}], "/visit/delete": [{"v": "1"}],
          "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
-         "/send_iv": [{"v": "1"}], "/pay": [{"v": "1", "method": "0"}], "/iv": [{"v": "2"}], "/iv/undo": [{"v": "3"}],
+         "/send_iv": [{"v": "1", "skin": "1"}], "/pay": [{"v": "1", "method": "0"}], "/iv": [{"v": "2"}], "/iv/skin": [{"v": "2"}], "/iv/undo": [{"v": "3"}],
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "fluids": "1"}], "/drug/delete": [{"id": "1"}],
          "/drug/defaults": [{"id": "1", "fluids": "1", "unit": "mg", "dose": "2", "count": "3"}],
          "/combo": [COMBO, {**COMBO, "id": "1", "mode": "sum"}], "/combo/delete": [{"id": "1"}],

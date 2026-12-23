@@ -151,7 +151,11 @@ await open('/p?id=1&v=1&edit=1'); await ev(`window.confirm = () => (window.asked
 await esc(); check('ticked without an amount: asks, stays open', [await ev('window.asked'), await isOpen('edit'), await said('#edit')], [1, true, '还没保存：有内容没填好']);
 await ev(`window.confirm = () => true`); await esc(); check('given up: closed, not saved', [await visits(), await at()], ['四', '/p?id=1&v=1']);
 await open('/p?id=1&v=1&edit=1'); await ev(`${row(1)}.querySelector('.tick').click()`); await ev(`document.querySelector('#edit form').requestSubmit()`); await sleep(900);
-await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(900);
+const shot = async f => { if (process.env.SHOT4) (await import('fs')).writeFileSync(process.env.SHOT4 + f, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); };
+await shot('doctor.png'); await ev(`document.querySelector('[action="/send_iv"] [name=skin]').click()`); await sleep(900);
+await open('/nurse'); const look = () => ev(`(c => [getComputedStyle(c).backgroundColor, c.querySelector('p').innerText])(document.querySelector('.wait'))`);
+check('皮试 first: red', await look(), ['rgb(220, 38, 38)', '皮试｜头孢']); await shot('red.png');
+await ev(`document.querySelector('.wait').click()`); await sleep(900); check('one tap: orange', await look(), ['rgb(253, 186, 116)', '头孢 0.75g × 3 = 2.25g']); await shot('orange.png');
 await open('/p?id=1&v=1&edit=1'); await ev(`${row(1)}.querySelector('.qty').value = 9`); await sleep(2800);
 const nurse = () => ev(`fetch('/nurse').then(r => r.text()).then(t => /× (\\d+) =/.exec(t)[1])`);
 check('sent to the nurse: not while typing', await nurse(), '3'); await esc(); check('but on closing', await nurse(), '9');

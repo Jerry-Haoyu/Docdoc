@@ -123,6 +123,6 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
 
 
 def station(q):  # nurse-station block inside the portal (an iframe, so it refreshes without wiping the search boxes)
-    cards = "".join(f'<a class="card wait" target=_top href="/p?id={pid}&v={vid}"><b>{esc(n)}</b> 　等待注射（已等{m}m）</a>'
-                    for vid, pid, n, m in iv_queue())
+    cards = "".join(f'<a class="card wait{" skin" if skin else ""}" target=_top href="/p?id={pid}&v={vid}"><b>{esc(n)}</b> 　{"等待皮试" if skin else "等待注射"}（已等{m}m）</a>'
+                    for vid, pid, n, m, skin in iv_queue())
     return page("<body class=bare>" + (cards or "<small>暂无等待注射的病人</small>"), refresh=True)
