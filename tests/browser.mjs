@@ -193,6 +193,7 @@ check('new, only searched: nothing made', [await visits(), await isOpen('new')],
 await ev(`document.querySelector('.newbtn').click()`); await sleep(200);
 const high = k => ev(`document.querySelector('#new [name=note${k}]').offsetHeight`), type = x => cmd('Input.insertText', {text: x}), thin = await high(0);
 await ev(`document.querySelector('#new .vitals').scrollIntoView({block: 'center'})`); await photo('vitals.png');
+check('vitals fit in the window', await ev(`(f => f.querySelector('.vitals > :last-child').getBoundingClientRect().right <= f.getBoundingClientRect().right + 1)(document.querySelector('#new form'))`), true);
 check('four thin boxes, the first ready to type in', [thin < 40, await high(1) === thin, await high(2) === thin, await high(3) === thin, await ev('document.activeElement.name')], [true, true, true, true, 'note0']);
 await type('咳嗽'); check('one line: still thin', await high(0), thin);
 await type('，伴发热、咽痛、流涕、乏力'.repeat(6)); check('grows when full', [await high(0) > thin * 2, await high(1), await ev(`(b => b.scrollHeight <= b.clientHeight)(document.activeElement)`)], [true, thin, true]);

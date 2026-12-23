@@ -172,7 +172,7 @@ DEVICES = [
 
 def vitals_inputs(vid):  # the dialog's boxes; empty = 未测量. 血压 is two numbers: typing in one makes the other required too
     v = vitals_of(vid)
-    both = "oninput=\"for (const n of ['bp_sys', 'bp_dia']) this.form[n].required = this.form.bp_sys.value + this.form.bp_dia.value !== ''\""
+    both = 'oninput="this.form.bp_sys.required = this.form.bp_dia.required = !!(this.form.bp_sys.value || this.form.bp_dia.value)"'
     box = {c: (f'<label>{label}<span><input class=qty name={c} type=number step={step} min={lo} max={hi} placeholder="未测量" '
                f'value="{num(v[c]) if v[c] is not None else ""}"{" " + both if c[:2] == "bp" else ""}> {unit}</span></label>') for c, label, unit, step, lo, hi in VITALS}
     return "".join(f'<div><svg viewBox="0 0 120 80" role=img aria-label="{name}">{drawing}</svg><small>{name}</small>{"".join(box[c] for c in cs)}</div>'

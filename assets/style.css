@@ -130,10 +130,10 @@ dialog::backdrop{background:#0006}
 .body .on path{fill:#f97316;fill-opacity:.8}
 .body [data-site="皮肤"].on path{fill:#fdba74;fill-opacity:.5}
 .dx-text{white-space:pre-wrap}
-.vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:1em;margin:1em 0}  /* a column per device: its drawing, then its boxes */
+.vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:.6em;margin:1em 0}  /* a column per device: its drawing, then its boxes */
 .vitals>div{display:flex;flex-direction:column;align-items:center;gap:.4em;border:1px solid #d1d5db;border-radius:8px;padding:.6em}
 .vitals svg{height:80px;fill:none;stroke:#374151;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.vitals label{margin:0;display:grid;grid-template-columns:5.2em 10em;align-items:center}
+.vitals label{margin:0;display:grid;grid-template-columns:5.2em 10.2em;align-items:center;white-space:nowrap}
 @media(max-width:1000px){.vitals{grid-template-columns:1fr 1fr}}
 /* 疾病成因 pictures, right of the human model */
 .causes{display:grid;grid-template-columns:repeat(3,1fr);gap:.5em}
