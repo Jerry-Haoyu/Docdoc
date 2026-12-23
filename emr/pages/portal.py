@@ -69,9 +69,10 @@ def bars(title, labels, counts, ticks, step, missing):
 
 def people(weeks):  # the data panel's second page: 年龄 and 性别 of the patients seen in the window, each counted once
     seen = db.execute(f"SELECT dob, sex FROM patient WHERE NOT deleted AND id IN (SELECT patient_id FROM visit WHERE {since(weeks)})").fetchall()
-    ages = Counter(min(max(age(dob), 0), 100) for dob, _ in seen if dob)  # over 100 counts as 100
+    ages = Counter(min(max(age(dob), 0), 100) // 5 for dob, _ in seen if dob)  # 5 years a bar: 0–4, 5–9 ... 95–99, 100 and over
     sexes = Counter(sex for _, sex in seen)
-    return bars("年龄分布 · 概率", [f"{a} 岁" for a in range(101)], [ages[a] for a in range(101)], [(a, a) for a in range(0, 101, 10)], 5,
+    return bars("年龄分布 · 概率", [f"{5 * k}–{5 * k + 4} 岁" for k in range(20)] + ["100 岁及以上"], [ages[k] for k in range(21)],
+                [(k - .5, 5 * k) for k in range(0, 21, 2)], 24,  # - .5: under the left edge of its bar
                 len(seen) - sum(ages.values())) + \
         bars("性别分布 · 概率", ["男", "女"], [sexes["男"], sexes["女"]],
              [(k, f"{x} {sexes[x] / (sexes['男'] + sexes['女'] or 1):.0%}") for k, x in enumerate("男女")], 60, len(seen) - sexes["男"] - sexes["女"])

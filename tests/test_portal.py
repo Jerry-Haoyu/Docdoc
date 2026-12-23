@@ -23,7 +23,7 @@ assert "this.form.requestSubmit()" in portal({})
 assert '<a class=addnew href="/p" onclick="newPatient(this)">未找到？点击添加新病人</a>' in portal({})  # the browser checks 1–520 before sending, instead of an error page
 db.execute("INSERT INTO visit(patient_id, created) VALUES(1, ?)", (f"{date.today() + timedelta(1)} 10:00",))  # clock was ahead
 assert total(8) == [1, 0, 0, 0, 0, 0, 1, 3] and portal({})  # left out, no crash
-# second page: 年龄 (1-year buckets, 0-100) and 性别 as shares of the patients seen in the window, each counted once
+# second page: 年龄 (5-year buckets, 100 and over together) and 性别 as shares of the patients seen in the window, each counted once
 from emr.pages.portal import people
 year = date.today().year
 db.execute("DELETE FROM visit"); db.execute("DELETE FROM patient")
@@ -33,8 +33,8 @@ for i, (dob, sex, ago) in enumerate([(year - 30, "男", 0), (year - 30, "女", 1
     for _ in range(2):  # two visits, still one patient
         db.execute("INSERT INTO visit(patient_id, created) VALUES(?, ?)", (i, f"{date.today() - timedelta(ago)} 10:00"))
 html = people(8)
-assert "30 岁：50.0%（2 人）" in html and "31 岁：25.0%（1 人）" in html and "100 岁：25.0%（1 人）" in html  # 120 counts as 100
-assert "50 岁" not in html and "50 岁：" in people(60)  # last seen 300 days ago
+assert "30–34 岁：75.0%（3 人）" in html and "100 岁及以上：25.0%（1 人）" in html and html.count(" 岁：") == 1
+assert "50–54 岁" not in html and "50–54 岁：" in people(60)  # last seen 300 days ago
 assert "男：25.0%（1 人）" in html and "女：75.0%（3 人）" in html and html.count("（4 人，另 1 人未填写）") == 2
 assert '<div class="charts people" hidden>' in portal({}) and '<div class="charts people">' in portal({"page": "2"})
 print("ok")

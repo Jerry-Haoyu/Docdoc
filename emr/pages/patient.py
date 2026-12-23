@@ -170,6 +170,15 @@ def vitals_cards(vid, edit=False):  # what each device measured, or (edit) the d
                                           for name, drawing, cs in DEVICES) + "</div>"
 
 
+def bottle(fluid, ml):  # one drawn: all equally wide, the liquid as high as its volume, so 500ml is twice 250ml; 默认: like 250ml, dashed
+    known = ml.endswith("ml")
+    h = int(ml[:-2] if known else 250) * .34  # 100ml: 34, just room for the two lines of text
+    mid = 32 + h / 2
+    return f'''<svg viewBox="0 0 120 {h + 54:g}" role=img aria-label="{fluid} {ml}"><path d="M50 12a10 8 0 0 1 20 0" fill="none"/><rect x="44" y="12" width="32" height="8" rx="3" fill="#94a3b8"/>
+        <rect x="6" y="20" width="108" height="{h + 14:g}" rx="8" fill="#fff"{"" if known else ' stroke-dasharray="5 4"'}/><rect class=liquid x="8" y="32" width="104" height="{h:g}" rx="5" fill="#dbeafe" stroke="none"/>
+        <rect x="46" y="{h + 34:g}" width="28" height="9" rx="2" fill="#94a3b8"/><path d="M60 {h + 43:g}v11"/><text x="60" y="{mid - 4 if ml else mid + 5:g}">{fluid}</text><text x="60" y="{mid + 12:g}">{ml}</text></svg>'''
+
+
 def bottle_cards(vid, rxs):  # the IV as pictures, a card per bottle: its fluid written on it, its drugs underneath; dragged to swap (app.js)
     bottles = []  # rxs: visit_card's lines, each bottle's first drug first
     for n, qt, u, per, fl, ml, _, iv, _, b, did in rxs:
@@ -179,9 +188,7 @@ def bottle_cards(vid, rxs):  # the IV as pictures, a card per bottle: its fluid 
             bottles[-1][3].append(f"<li>{n}<br>{dose(qt, u, per)}")
     drag = f' draggable=true data-v={vid} title="拖到另一瓶上：交换顺序"' if len(bottles) > 1 else ""
     cards = "".join(f'''<div class=ivcard data-id={did}{drag}><b>第 {k} 瓶</b>
-        <svg viewBox="0 0 120 150" role=img aria-label="{fluid} {ml}"><path d="M50 12a10 8 0 0 1 20 0" fill="none"/><rect x="44" y="12" width="32" height="8" rx="3" fill="#94a3b8"/>
-        <path d="M14 20h92a8 8 0 0 1 8 8v78c0 12-34 10-40 24H46c-6-14-40-12-40-24V28a8 8 0 0 1 8-8z" fill="#fff"/><path d="M8 42h104v64c0 11-34 9-40 22H48c-6-13-40-11-40-22z" fill="#dbeafe" stroke="none"/>
-        <rect x="46" y="130" width="28" height="9" rx="2" fill="#94a3b8"/><path d="M60 139v11"/><text x="60" y="{76 if ml else 84}">{fluid}</text><text x="60" y="96">{ml}</text></svg>
+        {bottle(fluid, ml)}
         <ul>{"".join(drugs)}</ul></div>''' for k, (did, fluid, ml, drugs) in enumerate(bottles, 1))
     return f"<h3>静脉注射{' <small>拖动卡片可交换顺序</small>' if drag else ''}</h3><div class=ivcards>{cards}</div>" if bottles else ""
 

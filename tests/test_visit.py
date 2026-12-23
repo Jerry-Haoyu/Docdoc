@@ -399,4 +399,20 @@ for a, b in (("90", "91"), ("2", "91"), ("999", "91")):  # in another's bottle /
     except ValueError:
         pass
 assert cards() == [second, first]
+# bottles: the liquid is as high as its volume; one left to the nurse (默认) is dashed
+from emr.pages.patient import bottle
+high = lambda ml: float(re.search(r'class=liquid .*? height="([\d.]+)"', bottle("5%葡萄糖", ml))[1])
+assert high("500ml") == 2 * high("250ml") == 5 * high("100ml") and "dasharray" in bottle("默认", "") and "dasharray" not in bottle("5%葡萄糖", "250ml")
+# an age goes up with the years: only the birth year is stored, also after 修改信息 is saved next year
+from unittest.mock import patch
+class NextYear(date):
+    @classmethod
+    def today(cls): return cls(date.today().year + 1, 1, 2)
+aged = add_patient({"name": "龄", "age": "30"}).split("id=")[1]
+assert "· 30岁 ·" in patient_page({"id": aged})
+with patch("emr.ui.date", NextYear), patch("emr.pages.patient.date", NextYear):
+    assert "· 31岁 ·" in patient_page({"id": aged}) and 'value="31"> 岁' in patient_page({"id": aged, "info": "1"})
+    add_patient({"id": aged, "name": "龄", "age": "31"})
+    assert "· 31岁 ·" in patient_page({"id": aged})
+assert "· 30岁 ·" in patient_page({"id": aged})
 print("ok")
