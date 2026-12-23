@@ -324,6 +324,20 @@ async function done(form, force) {
     else form.leaving = false;
   } else location = form.dataset.back + (form.made ? '&v=' + form.made : '');
 }
+function newVisit() {  // 新增病史: its 日期 starts at the current minute, which alone is no change to save
+  const form = document.querySelector('#new form'), box = form.elements.created, d = new Date();
+  if (box.value === box.defaultValue && fields(form).toString() === form.saved) {
+    box.value = box.defaultValue = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ');
+    form.saved = fields(form).toString();
+  }
+  document.getElementById('new').showModal();
+}
+document.addEventListener('beforeinput', e => {  // 日期: the first key clears what was filled in ...
+  if (e.target.matches?.('.when') && e.target.value === e.target.defaultValue) e.target.value = '';
+});
+document.addEventListener('focusout', e => {  // ... and left empty, it comes back
+  if (e.target.matches?.('.when') && !e.target.value.trim()) e.target.value = e.target.defaultValue;
+});
 function enterCloses(e) {  // 病史 dialog: Enter anywhere saves and closes, like Esc; Shift+Enter = a new line in a text box
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;  // Chinese input: Enter picks the word (229: Safari)
   if (e.target.matches('textarea') && e.shiftKey || e.target.type === 'submit') return;
@@ -345,8 +359,8 @@ document.addEventListener('DOMContentLoaded', () => {
     for (const form of autosaved()) {
       if (form.dataset.autosave === 'close' || form.leaving || form.busy) continue;
       const now = fields(form).toString();
-      // changed, and nothing typed for a second; a number still being typed waits until its box is left
-      if (now !== form.saved && now === form.seen && now !== form.failed && !(form.contains(document.activeElement) && document.activeElement.type === 'number')) save(form);
+      // changed, and nothing typed for a second; a number or date still being typed waits until its box is left
+      if (now !== form.saved && now === form.seen && now !== form.failed && !(form.contains(document.activeElement) && document.activeElement.matches('[type=number], .when'))) save(form);
       form.seen = now;
     }
   }, 1000);

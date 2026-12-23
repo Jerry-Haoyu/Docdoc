@@ -87,8 +87,8 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
     total_patients, total_visits = db.execute("""SELECT (SELECT COUNT(*) FROM patient WHERE NOT deleted),
         (SELECT COUNT(*) FROM visit WHERE NOT deleted)""").fetchone()
     photo.open_visit = None  # no 病史 on screen: the phone shows 请先在电脑上打开一个病史
-    patients = db.execute("""SELECT p.id, p.name, p.sex, p.dob, v.created, v.iv_sent, v.iv_done, v.paid FROM patient p
-        LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND NOT deleted ORDER BY created DESC LIMIT 1)
+    patients = db.execute("""SELECT p.id, p.name, p.sex, p.dob, v.created, v.iv_sent, v.iv_done, v.paid, COALESCE(v.edited, v.created) FROM patient p
+        LEFT JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND NOT deleted ORDER BY created DESC, id DESC LIMIT 1)
         WHERE NOT p.deleted ORDER BY v.created IS NOT NULL, v.created DESC""")
     prows = "".join(f'<tr data-id={i}><td><a class=row href="/p?id={i}">{esc(n)}</a><td>{age(dob)}<td>{esc(sex or "")}'
                     f'<td>{(c or "")[:10]}<td>{tag(state(*st)) if c else ""}' for i, n, sex, dob, c, *st in patients)

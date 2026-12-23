@@ -160,6 +160,17 @@ await ev(`for (const o of [{isComposing: true}, {keyCode: 229}, {repeat: true}])
 check('Enter picking a Chinese word, or held down: stays open', await isOpen('edit'), true);
 await enter(); await sleep(900); check('Enter saves and closes', [await visits(), await at()], ['五', '/p?id=1&v=1']);
 await ev(`document.querySelector('.newbtn').click()`); await enter(); await sleep(500); check('Enter in an untouched new one: closed, nothing made', [await isOpen('new'), await visits()], [false, '五']);
+const date = () => ev(`document.querySelector('#new .when').value`), key = async (k, code) => { for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', {type, key: k, code: k, windowsVirtualKeyCode: code}); };
+await open('/p?id=1'); await ev(`document.querySelector('#new .when').value = document.querySelector('#new .when').defaultValue = '2000-01-01 00:00'; document.querySelector('#new form').saved = fields(document.querySelector('#new form')).toString(); document.querySelector('.newbtn').click()`);
+check('日期: the current minute', Math.abs(new Date(await date()) - Date.now()) < 120000, true);
+const shown = await date(); await ev(`document.querySelector('#new .when').focus()`); await key('Backspace', 8); check('any key clears it', await date(), '');
+await ev(`document.querySelector('#new [name=note0]').focus()`); check('left empty: back', await date(), shown);
+if (process.env.SHOT6) (await import('fs')).writeFileSync(process.env.SHOT6, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64'));
+await sleep(2300); check('and nothing made', await visits(), '五');
+await ev(`document.querySelector('#new .when').focus()`); for (const c of '2020-1-2 ') await cmd('Input.insertText', {text: c}); check('typed over it', await date(), '2020-1-2 ');
+await sleep(2300); check('not saved while typing', await visits(), '五'); await cmd('Input.insertText', {text: '8:30'}); await write('#new [name=note3]', '旧'); await enter(); await sleep(900);
+check('a record in the past, first on the timeline', [await visits(), await ev(`document.querySelector('.card h3:last-of-type') && document.body.innerText.includes('病史 2020-01-02 08:30')`)], ['旧|五', true]);
+await ev(`window.confirm = () => true; document.querySelector('.box .del button').click()`); await sleep(900);
 await open('/p?id=1&v=1&edit=1'); await write('#edit [name=note3]', '四'); await open('/drugs'); check('another page opened: saved', await visits(), '四');
 await open('/p?id=1&v=1&edit=1'); await ev(`window.confirm = () => (window.asked = (window.asked || 0) + 1, false); ${row(3)}.hidden = false; ${row(3)}.querySelector('.tick').click()`);
 await esc(); check('ticked without an amount: asks, stays open', [await ev('window.asked'), await isOpen('edit'), await said('#edit')], [1, true, '还没保存：有内容没填好']);

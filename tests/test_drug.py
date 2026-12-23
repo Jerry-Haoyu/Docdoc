@@ -105,14 +105,14 @@ assert 'name=dose oninput="showUnit(this)" type=number step=any min=0 value="0.7
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: ticked with nothing filled in
 assert db.execute("SELECT dose, count FROM drug WHERE id=?", (did,)).fetchone() == (None, None)
 assert 'placeholder="单位数" value=""' in drug_row_page({"id": str(did)})
-# ➕未找到需要的药物？添加: the full board, from the pickers of 新增病史 / 修改病史 but not of a paid one; every field is saved
+# ➕未找到需要的药物？添加: the full board, from the pickers of 新增病史 / 修改病史, a paid one too; every field is saved
 from emr.pages.patient import patient_page
 db.execute("INSERT INTO patient(id, name) VALUES(1, '王芳')")
 db.execute("INSERT INTO visit(id, patient_id) VALUES(1, 1)")
 html = patient_page({"id": "1", "v": "1", "edit": "1"})
 assert html.count(">➕未找到需要的药物？添加</button>") == 6 and html.count("<dialog id=newdrug>") == 1 and "openDrug(this, 'edit', " in html
 db.execute("UPDATE visit SET paid = '2026-01-01', pay_method = 0")
-assert patient_page({"id": "1", "v": "1", "edit": "1"}).count(">➕未找到需要的药物？添加</button>") == 3  # 新增病史 only
+assert patient_page({"id": "1", "v": "1", "edit": "1"}).count(">➕未找到需要的药物？添加</button>") == 6
 where = save_drug({"name": "全", "route": "外用", "maker": "厂", "price": "2", "cost": "1", "unit": "支", "dose": "5", "count": "2", "note": "饭后", "fluids": "1"})
 assert where.startswith("/drug/row?") and db.execute("SELECT maker, price, cost, unit, dose, count, note FROM drug WHERE name = '全'").fetchone() == \
     ("厂", 2, 1, "支", 5, 2, "饭后")

@@ -5,6 +5,7 @@ moving or deleting the code never touches it. Dummy data instead: EMR_DB=test.db
 Never delete or rebuild clinic.db: a schema change must come with an ALTER TABLE for databases that already exist.
 Every `with db:` block is one transaction, written to disk when it ends. Daily copies: see backup.py."""
 import os, re, sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
 
 # visit.site / visit.cause: picked from these (or typed freely); the portal pie counts anything else as 其他
@@ -20,7 +21,8 @@ PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
 # visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
 VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("pulse", "脉搏", "次/分", 1, 20, 250), ("spo2", "血氧饱和度", "%", 1, 50, 100),
           ("glucose", "血糖", "mmol/L", 0.1, 1, 35), ("bp_sys", "收缩压", "mmHg", 1, 50, 300), ("bp_dia", "舒张压", "mmHg", 1, 20, 200)]
-STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green")]
+STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green"), ("已关闭·未结账", "gray")]
+CLOSE_AFTER = 20  # minutes without an edit until an unpaid 病史 counts as closed, see state()
 
 DB_PATH = os.environ.get("EMR_DB") or str(Path.home() / "小诊所数据" / "clinic.db")
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -91,6 +93,8 @@ for table, column, decl in [
         # dose the 单位剂量 it was counted in (0.75g × 3 = 2.25g), NULL = just the 总量.
         ("rx", "dose", "REAL"), ("drug", "dose", "REAL"), ("drug", "count", "REAL"),
         ("visit", "skin", "INTEGER"),                          # 皮试 before the IV: NULL = not asked for, 1 = to do, 2 = done
+        ("visit", "edited", "TEXT"),                           # last saved change; NULL = not since it was created
+        ("visit", "paid_total", "REAL"),                       # what was paid, once a paid 处方 was changed to another total; else NULL
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
@@ -165,8 +169,12 @@ def combo_total(price, fee, drugs):  # what a 联合用药 costs: its 自定价,
     return price if price is not None else (drugs or 0) + fee
 
 
-def state(iv_sent, iv_done, paid):  # index into STATES
-    return 3 if paid else 2 if iv_done else 1 if iv_sent else 0
+def state(iv_sent, iv_done, paid, edited):
+    """Index into STATES. Closing (4) is worked out here, not stored: any edit opens the 病史 again. Never while the nurse has the
+    patient (1, 2). edited: the last change, or when the 病史 was made (visit.edited / created)."""
+    if paid or iv_done or iv_sent:
+        return 3 if paid else 2 if iv_done else 1
+    return 4 if edited < str(datetime.now() - timedelta(minutes=CLOSE_AFTER)) else 0
 
 
 def history_matrix(pid):

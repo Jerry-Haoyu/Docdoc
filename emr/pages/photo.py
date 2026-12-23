@@ -27,6 +27,7 @@ def upload(f):  # POST /photo (multipart): f = {field name: [(bytes, content typ
             if mime not in IMAGE_TYPES or not data:
                 raise ValueError(f"not a photo: {mime}")
             db.execute("INSERT INTO photo(visit_id, mime, data) VALUES(?,?,?)", (vid, mime, data))
+        db.execute("UPDATE visit SET edited = datetime('now', 'localtime') WHERE id=?", (vid,))
     return "/camera?ok=1"
 
 

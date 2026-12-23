@@ -36,7 +36,7 @@ assert "已结账（现金）¥72.00" in card1()
 pay({"v": "1", "method": "1"})  # paying twice changes nothing
 assert "已结账（现金）¥72.00" in card1()
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # back to what the checks below expect
-save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "结账后"})  # paid: text changes, 处方 stays
+save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "结账后"})  # paid, sent without the pickers (a page from before): text changes, 处方 stays
 assert db.execute("SELECT note FROM visit").fetchone() == ("诊断：结账后",) and len(lines()) == 2
 for bad in ({"id": "2", "v": "1"}, {"id": "1", "t2": "on", "n2": "-1"}, {"id": "1", "t2": "on"}, {"id": "1", "t1": "on", "n1": "1", "f1": "9", "m1": "250"}):
     try:
@@ -221,7 +221,7 @@ modes = lambda v: re.findall(r"action=/visit data-autosave=(\w+)", patient_page(
 av = int(save_visit({"id": "1", "note": "x"}).split("v=")[1])
 assert modes(av) == ["new", "on"]
 db.execute("UPDATE visit SET iv_sent = '2026-01-01 10:00' WHERE id=?", (av,)); assert modes(av) == ["new", "close"]
-db.execute("UPDATE visit SET paid = '2026-01-01 11:00' WHERE id=?", (av,)); assert modes(av) == ["new", "on"]
+db.execute("UPDATE visit SET paid = '2026-01-01 11:00' WHERE id=?", (av,)); assert modes(av) == ["new", "close"]
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (av,))
 # 修改信息: basic info changed in place; an age-only birthday shows as the age again
 from emr.pages.patient import delete_visit, edit_diseases
@@ -295,6 +295,45 @@ db.execute("UPDATE drug SET deleted = 1 WHERE id IN (71, 74)"); db.execute("UPDA
 assert filled() == [[[72, 5, 1, None, 1, 250], [73, "", 1, 72, 1, 250]], []]  # bottle and fluid live on; 1 mg does not become 1 g
 assert "已删除，不会填入：甲&lt;、丁、套。单位已改，请核对用量：丙。" in last_rx(70)
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (lv,)); assert last_rx(70) == ""
+# a paid 病史 can be changed: what was there keeps its price and unit, new drugs cost today's, and the difference is shown
+with db:
+    db.execute("INSERT INTO patient(id, name) VALUES(80, '改')")
+    db.execute("INSERT INTO drug(id, name, unit, route, price) VALUES(81, '子', 'g', 1, 10), (82, '丑', '粒', 0, 2)")
+pv = int(save_visit({"id": "80", "rx": "1", "t81": "on", "n81": "3"}).split("v=")[1])
+pay({"v": str(pv), "method": "0"})
+db.execute("UPDATE drug SET price = 500, unit = 'mg' WHERE id = 81")
+edit = patient_page({"id": "80", "v": str(pv), "edit": "1"}).split("<dialog id=edit>")[1]
+assert "已结账：关闭时才保存" in edit and "= <output>3</output>g</span>" in edit and "<output>—</output>粒" in edit
+same = {"id": "80", "v": str(pv), "rx": "1", "t81": "on", "n81": "3"}
+save_visit(same); assert "已结账（现金）¥30.00" in visit_card(pv) and "修改后" not in visit_card(pv)
+save_visit({**same, "n81": "4", "t82": "on", "n82": "5"})
+assert db.execute("SELECT price, unit FROM rx WHERE visit_id=? ORDER BY drug_id", (pv,)).fetchall() == [(10, "g"), (2, "粒")]
+assert "已结账（现金）¥30.00" in visit_card(pv) and "修改后合计 ¥50.00，需补收 ¥20.00" in visit_card(pv)
+save_visit({**same, "n81": "1"}); assert "修改后合计 ¥10.00，需退 ¥20.00" in visit_card(pv)  # still against what was paid
+save_visit(same); assert "修改后" not in visit_card(pv)  # back to what it was
+save_visit({**same, "n81": "1"}); pay({"v": str(pv), "settle": "1"}); assert "已结账（现金）¥10.00" in visit_card(pv) and "修改后" not in visit_card(pv)
+# 日期: the minute shown = unchanged; any time in the past; no such day, the future or nonsense refused
+from emr.pages.patient import when
+now = "2026-01-02 03:04:05"
+assert when("2026-01-02 03:04", now) == now and when(" 2025-3-5 ", now) == "2025-03-05 00:00:00" and when("2025年3月5日 14：30", now) == "2025-03-05 14:30:00"
+for bad in ("", "昨天", "2025-3", "2025-2-30", "2025-13-1", "2025-3-5 25:00", "2025-3-5 14", "2999-1-1", "0001-1-1"):
+    try:
+        when(bad, now)
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+old = int(save_visit({"id": "80", "created": "2020/5/6 7:08"}).split("v=")[1])
+assert db.execute("SELECT created FROM visit WHERE id=?", (old,)).fetchone() == ("2020-05-06 07:08:00",)
+assert [int(x) for x in re.findall(r"/p\?id=80&v=(\d+)&edit=1\">", patient_page({"id": "80"}))] == [old, pv]  # in its place on the timeline
+# 20 minutes without an edit: closed, unless paid or with the nurse; an edit opens it again
+at = lambda m, **c: db.execute(f"UPDATE visit SET edited = datetime('now', 'localtime', '-{m} minutes'){''.join(f', {k} = {x!r}' for k, x in c.items())} WHERE id=?", (old,))
+assert "等待治疗" in visit_card(old)  # just written, though dated 2020
+at(19); assert "等待治疗" in visit_card(old)
+at(21); assert "已关闭·未结账" in visit_card(old) and "现金结账" in visit_card(old)
+save_visit({"id": "80", "v": str(old), "note3": "x"}); assert "等待治疗" in visit_card(old)
+at(99, iv_sent="2026-01-01 10:00"); assert "等待注射" in visit_card(old)
+at(99, iv_done="2026-01-01 10:30"); assert "治疗中" in visit_card(old)
+at(99, paid="2026-01-01 11:00"); assert "已完成" in visit_card(old)
 # deleting a patient hides them, records kept
 before = db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone()
 delete_patient({"id": "1"})

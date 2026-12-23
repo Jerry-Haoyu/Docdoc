@@ -28,13 +28,13 @@ def split(qty, per):  # a 总量 -> (单位数, 单位剂量): counted in the dr
     return (n, per) if per and n == round(n, 2) and round(n * per, 6) == round(qty, 6) else (qty, 1)
 
 
-def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None, price=0):
+def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None, price=0, unit_then=None):
     """One drug in a picker; chosen: (总量, fluid, ml, bottle, 单位剂量 it was counted in) if ticked, else None. The amount is two
     boxes, 单位剂量 (d<id>) × 单位数 (n<id>), and their 总量, worked out by update() in app.js. They start at the drug's 单位剂量
     (per; 1 if it has none) and 默认单位数 (count; filled in by tick()), and can be changed for this prescription.
-    Double-clicking the name edits the drug's own (editDrug())."""
+    Double-clicking the name edits the drug's own (editDrug()); not in a paid 处方, where the amount is in the unit of then (unit_then)."""
     qty, fl, ml, bottle, used = chosen or (None,) * 5  # bottle: see below
-    u = esc(unit or "")
+    u = esc(unit or "") if unit_then is None else esc(unit_then)
     n, each = (None, per or 1) if qty is None else (qty / used, used) if used else split(qty, per)
     on = " required" if chosen else ""
     # IV: dragging another IV drug's name onto it (dragstart in app.js) puts that one in the same bottle. A drug in another's
@@ -44,7 +44,8 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None, 
               f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' if fluids else "")
              + f'<span class=samebottle>{"<small>同上</small> " if fluids else ""}<button type=button class=link onclick="leave(this.closest(\'tr\'))">移出</button>'
              + (f"<input type=hidden name=b{i} value={bottle}>" if bottle else "") + "</span>") if iv else ""
-    edit = (f'<span class=dname{" draggable=true" if iv else ""} ondblclick="editDrug(this)" title="{"拖到已勾选的药品上：同瓶；" if iv else ""}双击修改单位、单位剂量、默认单位数、单价" data-name="{esc(name)}" '
+    own = ' ondblclick="editDrug(this)"' if unit_then is None else ""
+    edit = (f'<span class=dname{" draggable=true" if iv else ""}{own} title="{"拖到已勾选的药品上：同瓶；" if iv else ""}{"双击修改单位、单位剂量、默认单位数、单价" if unit_then is None else ""}" data-name="{esc(name)}" '
             f'data-unit="{u}" data-per="{num(per) if per else ""}" data-count="{num(count) if count else ""}" data-price="{num(price)}" data-fluids={int(fluids)}>{esc(name)}</span>')
     return row(i, f"t{i}", chosen is not None, edit + (f"<br><small>{esc(maker)}</small>" if maker else ""),
                ("<small class=lbl>剂量</small>" if iv and fluids else "") + f'<span class=dose><input class=per name=d{i} type=number step=any min=0 placeholder="单位剂量" value="{num(each)}" oninput="typed(this)" data-positive=1{on}>{u}'
@@ -53,18 +54,19 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None, 
                + (f" data-bottle={bottle} class=member" if bottle and iv else ""))
 
 
-def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}):  # never changed in here, so the shared {} is safe
+def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}, units={}):  # never changed in here, so the shared {} is safe
     """The 静脉注射 / 口服 / 外用 pickers. chosen: {drug id: (总量, fluid, ml, bottle, 单位剂量)} already ticked (shown even if the drug was deleted since).
     combos=True: 联合用药 are listed too, as a block above the drugs; ticking one (form field c<id>) ticks all its drugs (in whichever
     picker they are). chosen_combos: {id: (name, price)} of those already in the visit, shown ticked at the price they were
     prescribed at, even if the combo was emptied or deleted since (so saving again keeps them; untick to remove).
+    units: {drug id: its unit when it was paid}, for a paid 处方.
     fluids=False: no IV fluid choice (联合用药 leave it to prescribing time), though drugs can share a bottle."""
     rows = ["", "", ""]  # by drug route: 口服, 静脉注射, 外用
     for i, n, m, u, route, deleted, per, count, price in db.execute(
             "SELECT id, name, maker, unit, route, deleted, dose, count, price FROM drug ORDER BY name"):
         if deleted and i not in chosen:
             continue
-        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, per, count, price)
+        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, per, count, price, units.get(i))
     # (a shared bottle's other drugs are put back under its first by seat() in app.js when the page opens)
     if combos:
         current = db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall()

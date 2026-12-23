@@ -46,16 +46,16 @@ GETS = {"/": [{"weeks": "8", "page": "2"}], "/station": [{}], "/p": [{"id": "1",
         {"id": "1", "info": "1"}, {"id": "2"}, {"name": "张伟"}, {}], "/drug": [{"id": "1"}], "/drugs": [{}], "/drug/row": [{"id": "1", "fluids": "1"}, {"id": "2"}],
         "/settings": [{}], "/nurse": [{}], "/nurse/history": [{}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "combos", "rx")],
         "/combo": [{"id": "1"}, {"id": "3"}], "/combos": [{}], "/camera": [{"ok": "1"}], "/photos": [{"v": "1"}], "/img": [{"id": "1"}]}
-VISIT = {"id": "1", "site": "皮肤", "cause": "感染性", "note0": "咳嗽", "note1": "三天", "note2": "咽红", "note3": "上感", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
+VISIT = {"id": "1", "created": "2025-3-5 14:30", "rx": "1", "site": "皮肤", "cause": "感染性", "note0": "咳嗽", "note1": "三天", "note2": "咽红", "note3": "上感", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
          "bp_dia": "80", "t1": "on", "n1": "2", "d1": "0.5", "f1": "1", "m1": "250", "t3": "on", "n3": "5", "b3": "1", "t2": "on", "n2": "6",
          "c1": "on", "c2": "on", "o10": "on", "p10": "80"}
 DRUG = {"name": "新药", "route": "静脉注射", "maker": "厂", "price": "2", "cost": "1", "unit": "g", "dose": "0.5", "count": "2", "note": "说明"}
 COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5", "t1": "on", "n1": "2", "d1": "0.5", "t3": "on", "n3": "5", "b3": "1"}
 POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a"}, {"id": "1", "name": "改", "age": "30"}],
          "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "kind": "家族史", "text": "无"}],
-         "/visit": [VISIT, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}], "/visit/delete": [{"v": "1"}],
+         "/visit": [VISIT, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}, {**VISIT, "v": "4"}], "/visit/delete": [{"v": "1"}],
          "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
-         "/send_iv": [{"v": "1", "skin": "1"}], "/pay": [{"v": "1", "method": "0"}], "/iv": [{"v": "2"}], "/iv/skin": [{"v": "2"}], "/iv/undo": [{"v": "3"}],
+         "/send_iv": [{"v": "1", "skin": "1"}], "/pay": [{"v": "1", "method": "0"}, {"v": "4", "settle": "1"}], "/iv": [{"v": "2"}], "/iv/skin": [{"v": "2"}], "/iv/undo": [{"v": "3"}],
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "fluids": "1"}], "/drug/delete": [{"id": "1"}],
          "/drug/defaults": [{"id": "1", "fluids": "1", "unit": "mg", "dose": "2", "count": "3"}],
          "/combo": [COMBO, {**COMBO, "id": "1", "mode": "sum"}], "/combo/delete": [{"id": "1"}],
