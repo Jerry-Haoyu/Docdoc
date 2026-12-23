@@ -50,11 +50,12 @@ os.environ["EMR_DB"] = str(spec)
 importlib.reload(emr.db)
 from emr.db import RX_LINE
 d = emr.db.db
-assert d.execute("SELECT unit, dose, count, price, cost FROM drug ORDER BY id").fetchall() == [("g", 0.75, 3, 8, 4), ("粒", None, 2, 1, None)]
+assert d.execute("SELECT unit, dose, count, price, cost FROM drug ORDER BY id").fetchall() == [("g", 0.75, 3, 18, 9), ("粒", None, 2, 2, None)]  # priced for 0.75g × 3 / 2粒
 lines = d.execute(f"SELECT rx.qty, {RX_LINE} FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id ORDER BY rx.id").fetchall()
 assert lines == [(2, 16, "g", 0.5), (2.25, 8, "g", 0.75), (2, 1, "粒", None)]  # 0.5g × 4 = 2g, 0.75g × 3 = 2.25g, 2粒
 assert [q * p for q, p, *_ in lines] == [32, 18, 2]  # what they cost before: 4 × ¥8, 3 × ¥6, 2 × ¥1
 assert d.execute("SELECT qty, bottle FROM combo_drug ORDER BY drug_id").fetchall() == [(1.5, None), (6, None)]  # 2支 -> 1.5g
+PRICES = d.execute("SELECT price, cost FROM drug ORDER BY id").fetchall()
 # 其他病史 as one text (before patient_history) goes to its types, once; the old text is kept
 d.executescript("""DROP TABLE patient_history; DELETE FROM patient;
 INSERT INTO patient(id, name, history) VALUES(1, 'a', '家族史：父亲高血压
@@ -68,5 +69,6 @@ for _ in range(2):  # opened twice: no second conversion
     assert emr.db.db.execute("SELECT * FROM patient_history ORDER BY patient_id, kind").fetchall() == \
         [(1, "家族史", "父亲高血压\n母亲糖尿病"), (1, "手术史", "2019 阑尾"), (2, "家族史", "无"), (2, "过往病史", "哮喘")]
     assert emr.db.db.execute("SELECT history FROM patient WHERE id = 2").fetchone() == ("哮喘\n家族史:无",)
+    assert emr.db.db.execute("SELECT price, cost FROM drug ORDER BY id").fetchall() == PRICES  # nor of the prices
     emr.db.db.close()
 print("ok")

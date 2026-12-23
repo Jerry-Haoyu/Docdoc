@@ -8,9 +8,13 @@ def unit_text(unit):  # the drug's unit in a label; follows what is typed in the
     return f"<span class=u>{esc(unit or '单位')}</span>"
 
 
+def pack(unit, per, count):  # the amount a drug's price is for, e.g. 0.25g × 24; showUnit() in app.js writes the same while typing
+    return f"{num(per or count or 1)}{esc(unit or '单位')}" + (f" × {num(count)}" if per and count else "")
+
+
 def amount_hint(unit=""):
     u = unit_text(unit)
-    return f"<small>开处方时：单位剂量 × 单位数 = 总量，如 0.75{u} × 3 = 2.25{u}；两个数都可以在处方里修改（没有填单位剂量的按 1 计）</small>"
+    return f"<small>开处方时：单位剂量 × 单位数 = 总量，如 0.75{u} × 3 = 2.25{u}；两个数都可以在处方里修改（没有填单位剂量的按 1 计）。单价和成本是一份默认总量（单位剂量 × 默认单位数，如一盒）的价钱；处方开多开少，按比例计价</small>"
 
 
 def new_drug_dialog():
@@ -21,11 +25,11 @@ def new_drug_dialog():
 <div class=head><h2>新增药品</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
 <div class=grid2><input name=route list=routes required pattern="{"|".join(ROUTES)}" title="{kinds}" placeholder="🔍 种类：{kinds}" autocomplete=off>
   <input name=name required placeholder="名字"></div>
-<div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价（元/单位）">
-  <input name=cost type=number step=any min=0 placeholder="成本（元/单位）"><input name=unit oninput="showUnit(this)" placeholder="单位：g / mg / 粒 / 片 / 支">
-  <input name=dose type=number step=any min=0 placeholder="单位剂量，如 0.75"><input name=count type=number step=any min=0 placeholder="默认单位数，如 3">
+<div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价：一份默认总量多少元">
+  <input name=cost type=number step=any min=0 placeholder="成本：一份默认总量多少元"><input name=unit oninput="showUnit(this)" placeholder="单位：g / mg / 粒 / 片 / 支">
+  <input name=dose type=number step=any min=0 oninput="showUnit(this)" placeholder="单位剂量，如 0.75"><input name=count type=number step=any min=0 oninput="showUnit(this)" placeholder="默认单位数，如 3">
   <textarea name=note rows=2 placeholder="说明"></textarea></div>
-<p>{amount_hint()}</p>
+<p>单价、成本：元 / <b class=pack>{pack('', None, None)}</b></p><p>{amount_hint()}</p>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''
 
@@ -34,7 +38,7 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
     rows = [""] * len(ROUTES)
     for i, n, m, u, route, price, per, count in db.execute(
             "SELECT id, name, maker, unit, route, price, dose, count FROM drug WHERE NOT deleted ORDER BY name"):
-        rows[route] += (f'<tr><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>¥{price:.2f}{"/" + esc(u) if u else ""}'
+        rows[route] += (f'<tr><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>¥{price:.2f} / {pack(u, per, count)}'
                         f'<td><small>{f"单位剂量 {num(per)}{esc(u)}" if per else ""}</small>'
                         f'<td><small>{"默认 " + dose(count * (per or 1), u, per) if count else ""}</small>')
     cards = "".join(f'<div class=card><h3>{r} <small>{rows[k].count("<tr>")} 种</small></h3>'
@@ -52,23 +56,23 @@ def drug_page(q):  # edit one drug
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
         <label>厂商 <input name=maker value="{esc(maker or "")}"></label>
-        <label>单位 <input name=unit oninput="showUnit(this)" value="{esc(unit)}" placeholder="g / mg / 粒 / 片 / 支"> <small>总量和单价都按这个单位</small></label>
-        <label>单位剂量 <input class=qty name=dose type=number step=any min=0 value="{num(per_unit) if per_unit else ""}" placeholder="如 0.75"> {per}
+        <label>单位 <input name=unit oninput="showUnit(this)" value="{esc(unit)}" placeholder="g / mg / 粒 / 片 / 支"> <small>总量按这个单位</small></label>
+        <label>单位剂量 <input class=qty name=dose oninput="showUnit(this)" type=number step=any min=0 value="{num(per_unit) if per_unit else ""}" placeholder="如 0.75"> {per}
           <small>可不填</small></label>
-        <label>默认单位数 <input class=qty name=count type=number step=any min=0 value="{num(count) if count else ""}" placeholder="如 3">
+        <label>默认单位数 <input class=qty name=count oninput="showUnit(this)" type=number step=any min=0 value="{num(count) if count else ""}" placeholder="如 3">
           <small>可不填</small></label>
         <p>{amount_hint(unit)}</p>
-        <label>单价（元/{per}） <input name=price type=number step=any min=0 value="{num(price)}"></label>
-        <label>成本（元/{per}） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
+        <label>单价（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=price type=number step=any min=0 value="{num(price)}"></label>
+        <label>成本（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
         <label>说明<br><textarea name=note rows=4 cols=50>{esc(note or "")}</textarea></label>
         <button>完成</button> <button class=red formaction=/drug/delete formnovalidate
         onclick="return confirm('确定删除该药品？')">删除药品</button></form>''')
 
 
 def drug_row_page(q):  # GET /drug/row?id=&fluids=: a drug just added from a picker, as a ticked row for it (createDrug in app.js)
-    i, name, maker, unit, route, per, count = one("SELECT id, name, maker, unit, route, dose, count FROM drug WHERE id=?", (int(q["id"]),))
+    i, name, maker, unit, route, per, count, price = one("SELECT id, name, maker, unit, route, dose, count, price FROM drug WHERE id=?", (int(q["id"]),))
     ticked = (count * (per or 1) if count else None, None, None, None, per if count else None)  # at the 默认单位数, if it has one
-    return drug_row(i, name, maker, unit, route, ticked, q.get("fluids") == "1", per, count)
+    return drug_row(i, name, maker, unit, route, ticked, q.get("fluids") == "1", per, count, price)
 
 
 def defaults(f):  # a form's 单位 / 单位剂量 / 默认单位数 -> (unit, dose, count), checked; a number left empty = None
@@ -78,18 +82,23 @@ def defaults(f):  # a form's 单位 / 单位剂量 / 默认单位数 -> (unit, d
     return f.get("unit", "").strip(), per, count
 
 
+def money(f, key):  # a price in the form, checked; None if left empty
+    x = float(f[key]) if key in f else None
+    if x is not None and not 0 <= x < 1e6:  # also refuses nan / inf
+        raise ValueError(f"bad {key}")
+    return x
+
+
 def save_defaults(f):  # POST /drug/defaults: double-click on a drug in a 病史 / 联合用药 picker; answers with its new row
-    did = int(f["id"])
+    did, price = int(f["id"]), money(f, "price")
     with db:
-        change("UPDATE drug SET unit=?, dose=?, count=? WHERE id=?", (*defaults(f), did))
+        change("UPDATE drug SET unit=?, dose=?, count=?, price=COALESCE(?, price) WHERE id=?", (*defaults(f), price, did))
     return f"/drug/row?id={did}&fluids={int(f.get('fluids') == '1')}"
 
 
 def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), or a picker (with fluids: answers with the row)
     route = ROUTES.index(f["route"])  # ValueError unless it is one of ROUTES
-    price, cost = float(f.get("price", 0)), float(f["cost"]) if "cost" in f else None
-    if not all(0 <= x < 1e6 for x in (price, cost or 0)):
-        raise ValueError("bad price or cost")
+    price, cost = money(f, "price") or 0, money(f, "cost")
     vals = (f["name"], f.get("maker"), route, price, cost, f.get("note"), *defaults(f))
     with db:
         if "id" in f:

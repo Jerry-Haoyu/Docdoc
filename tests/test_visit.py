@@ -58,13 +58,13 @@ assert "<td>3g<td>" in card4()
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})  # the name, double-clicked, opens the editor with the drug's settings
 assert 'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-per="" data-count=""' in html
 assert f'name=d{cef} type=number step=any min=0 placeholder="单位剂量" value="1"' in html  # no 单位剂量: 单位数 × 1
-assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3"}) == f"/drug/row?id={cef}&fluids=1"
-assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 8)
+assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3", "price": "18"}) == f"/drug/row?id={cef}&fluids=1"
+assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 18)
 row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 0.75g × 3 = 2.25g
 assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and " = <output>2.25</output>g" in row and row.index("name=d") < row.index("name=n")
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})  # × the drug's 单位剂量
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
-assert "<td>0.75g × 4 = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # priced per g: 3g × ¥8
+assert "<td>0.75g × 4 = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # ¥18 for 0.75g × 3, so 4 of them ¥24
 assert "头孢呋辛 0.75g × 4 = 3g" in iv_lines(v4)  # the nurse sees the same
 assert 'placeholder="单位数" value="4"' in patient_page({"id": "1", "v": str(v4), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: as counted
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "2", f"d{cef}": "1"})  # counted in ones
@@ -198,17 +198,18 @@ assert list(note_parts("急性胃肠炎\n腹泻").values()) == ["", "", "", "急
 assert list(note_parts("发热\n主诉:咳嗽\n诊断：上感\n体格检查：咽红\n鉴别诊断：流感").values()) == ["咳嗽", "", "咽红\n鉴别诊断：流感", "发热\n上感"]
 assert not any(note_parts(None).values())
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (v3,))  # out of the way of the checks below
-# 其他病史: one text per type; only the types written show as boxes, each opening its text
-assert "未填写" in html.split("其他病史：")[1].split("病史 <small>")[0] and "class=\"chip\"" not in html
+# 其他病史: one text per type; the types written show in full, the others are hidden until ＋
+shown = lambda html: re.findall(r'<form id=hist\d [^>]*data-autosave=on>\s*<input[^>]*><input type=hidden name=kind value=(\w+)>', html)
+assert "未填写" in html.split("其他病史：")[1].split("病史 <small>")[0] and shown(html) == []
 save_history({"id": "1", "kind": "家族史", "text": "父亲高血压\r\n<b>"})
 save_history({"id": "1", "kind": "手术史", "text": "2019 阑尾切除"})
 save_history({"id": "1", "kind": "手术史", "text": "2020 阑尾切除"})
 hist = lambda: db.execute("SELECT kind, text FROM patient_history WHERE patient_id = 1 ORDER BY kind").fetchall()
 assert hist() == [("家族史", "父亲高血压\n<b>"), ("手术史", "2020 阑尾切除")]
 html = patient_page({"id": "1"})
-assert html.count('class="chip"') == 2 and ">父亲高血压\n&lt;b&gt;</textarea>" in html and html.count("name=kind value=") == 6  # 4 types + 基础疾病, 药物过敏
+assert shown(html) == ["家族史", "手术史"] and ">父亲高血压\n&lt;b&gt;</textarea>" in html and html.count("name=kind value=") == 6  # 4 types + 基础疾病, 药物过敏
 save_history({"id": "1", "kind": "手术史"})  # emptied: gone
-assert hist() == [("家族史", "父亲高血压\n<b>")] and patient_page({"id": "1"}).count('class="chip"') == 1
+assert hist() == [("家族史", "父亲高血压\n<b>")] and shown(patient_page({"id": "1"})) == ["家族史"]
 for bad in ({"id": "1", "text": "x"}, {"id": "1", "kind": "别的", "text": "x"}, {"id": "999", "kind": "家族史", "text": "x"}):
     try:
         save_history(bad)
@@ -237,7 +238,7 @@ assert html.index("基础疾病：") < html.index("药物过敏：") < html.inde
 assert '<option value="21">高血压' in html.split("药物过敏：")[0]  # 高血压 offered under 基础疾病 only
 # 未填写 (never asked) / 无 (asked: none); adding an entry ends 无
 html = patient_page({"id": "1"}).split("基础疾病：")[1]
-assert "未填写" in html.split("药物过敏：")[0] and "未填写" not in html.split("药物过敏：")[1]  # 基础疾病 empty; allergy has 青霉素
+assert "未填写" in html.split("药物过敏：")[0] and "未填写" not in html.split("药物过敏：")[1].split("其他病史：")[0]  # 基础疾病 empty; allergy has 青霉素
 edit_diseases({"id": "1", "kind": "disease", "none": "1"})
 assert "<li class=none>无" in patient_page({"id": "1"}).split("药物过敏：")[0]
 edit_diseases({"id": "1", "c": "21"})  # 高血压 added: no longer 无

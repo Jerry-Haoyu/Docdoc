@@ -177,11 +177,14 @@ function editDrug(name) {
     <label>单位 <input class=qty name=unit placeholder="g / 粒 / 片"></label>
     <label>单位剂量 <input class=qty name=dose type=number step=any min=0 placeholder="如 0.75"></label>
     <label>默认单位数 <input class=qty name=count type=number step=any min=0 placeholder="如 3"></label>
+    <label>单价（元 / <b class=pack></b>） <input class=qty name=price type=number step=any min=0></label>
     <p><small>开处方时：单位剂量 × 单位数 = 总量；两个数都可以在处方里修改</small></p>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
   const f = name => dialog.querySelector(`[name=${name}]`);
-  f('unit').value = d.unit; f('dose').value = d.per; f('count').value = d.count;
-  const values = () => ['unit', 'dose', 'count'].map(k => f(k).value).join('|'), before = values(), save = dialog.querySelector('.x');
+  f('unit').value = d.unit; f('dose').value = d.per; f('count').value = d.count; f('price').value = d.price;
+  showUnit(f('unit'));
+  dialog.oninput = e => showUnit(e.target);
+  const values = () => ['unit', 'dose', 'count', 'price'].map(k => f(k).value).join('|'), before = values(), save = dialog.querySelector('.x');
   dialog.oncancel = e => { e.preventDefault(); save.click(); };  // Esc
   dialog.onclose = () => dialog.remove();
   dialog.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); save.click(); } };  // Enter closes and saves, not the 病史
@@ -193,9 +196,9 @@ function editDrug(name) {
     }
     save.disabled = true;
     try {
-      const body = new URLSearchParams({id: row.dataset.id, fluids: d.fluids, unit: f('unit').value, dose: f('dose').value, count: f('count').value});
+      const body = new URLSearchParams({id: row.dataset.id, fluids: d.fluids, unit: f('unit').value, dose: f('dose').value, count: f('count').value, price: f('price').value || 0});
       const r = await fetch('/drug/defaults', {method: 'POST', body});
-      if (!r.ok) throw r.status === 400 ? '请检查单位剂量和默认单位数（大于 0 的数）' : r.status;
+      if (!r.ok) throw r.status === 400 ? '请检查单位剂量、默认单位数（大于 0 的数）和单价' : r.status;
       // the new row, with this row's tick, quantity and IV fluid carried over
       const was = [...row.querySelectorAll('input, select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
       row.insertAdjacentHTML('afterend', await r.text());
@@ -236,15 +239,25 @@ document.addEventListener('DOMContentLoaded', () => {
   const seen = new ResizeObserver(all => { for (const {target, contentRect} of all) if (contentRect.width !== target.wide) { target.wide = contentRect.width; grow(target); } });
   for (const box of document.querySelectorAll('.grow')) seen.observe(box);
 });
-// Drug forms: the unit in the labels and the example is the one in the 单位 box
+function addHistory(k) {  // ＋ 其他病史, type chosen: its box, ready to type in
+  const form = document.getElementById('hist' + k);
+  document.getElementById('histnew').close();
+  form.hidden = false;
+  form.elements.text.focus();
+}
+// Drug forms: the labels and the example follow the 单位 box, and .pack (what the price is for: 0.25g × 24) also 单位剂量 and 默认单位数
 function showUnit(input) {
-  for (const u of input.form.querySelectorAll('.u')) u.textContent = input.value.trim() || '单位';
+  const box = input.form || input.closest('dialog'), get = k => box.querySelector(`[name=${k}]`).value.trim();
+  const unit = get('unit') || '单位', per = +get('dose'), count = +get('count');
+  for (const u of box.querySelectorAll('.u')) u.textContent = unit;
+  for (const p of box.querySelectorAll('.pack')) p.textContent = (per || count || 1) + unit + (per && count ? ' × ' + count : '');
 }
 // Autosave: every form that edits something saved has data-autosave. What is in it (fields()) is compared with what was last
 // saved: once a second, and at Esc, ✕, 完成 and 返回, which all save and then leave (done()). data-autosave = on; new: a new 病史,
-// made at its first change; close: saved only on leaving. data-back: the page to show afterwards.
+// made at its first change; close: saved only on leaving. data-back: the page to show afterwards; without it (其他病史, edited
+// right on the patient's page) there is nothing to leave: saved also when the cursor leaves the box, or at Esc.
 const autosaved = () => [...document.querySelectorAll('form[data-autosave]')];
-const pageForm = () => document.querySelector('dialog[open]') ? null : autosaved().find(f => !f.closest('dialog'));
+const pageForm = () => document.querySelector('dialog[open]') ? null : autosaved().find(f => f.dataset.back && !f.closest('dialog'));
 function fields(form) {  // as the server gets them: nothing empty, nothing of a drug that isn't ticked; sorted, so moved rows are no change
   const out = new URLSearchParams();
   for (const el of form.elements) {
@@ -342,7 +355,12 @@ document.addEventListener('click', e => {
   const form = e.target.closest?.('a.back') && !e.metaKey && pageForm();
   if (form) { e.preventDefault(); done(form); }
 });
+document.addEventListener('change', e => {
+  const form = e.target.form;
+  if (form?.matches('[data-autosave]:not([data-back])')) save(form);  // before a click elsewhere loads the page again
+});
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !e.isComposing && e.target.form?.matches('[data-autosave]:not([data-back])')) return e.target.blur();
   const form = e.key === 'Escape' && !e.isComposing && pageForm();
   if (form) { e.preventDefault(); done(form); }
 });

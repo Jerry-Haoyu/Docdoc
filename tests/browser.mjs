@@ -12,6 +12,8 @@ ws.onmessage = m => {
   else if (d.method === 'Fetch.requestPaused') cmd('Fetch.continueRequest', {requestId: d.params.requestId});
   else if (d.method === 'Fetch.authRequired')  // the browser's own login box, filled in once; it remembers
     cmd('Fetch.continueWithAuth', {requestId: d.params.requestId, authChallengeResponse: {response: 'ProvideCredentials', username: 'doctor', password: 'pw'}});
+  // a confirm / alert would hold everything up: say so, and give up what was asked
+  else if (d.method === 'Page.javascriptDialogOpening') { bad++; console.log('ASKED', d.params.message); cmd('Page.handleJavaScriptDialog', {accept: true}); }
   else if (d.method === 'Runtime.exceptionThrown') { bad++; console.log('ERROR ON THE PAGE', JSON.stringify(d.params).slice(0, 400)); }
 };
 const cmd = (method, params = {}) => new Promise(r => { wait[++n] = r; ws.send(JSON.stringify({id: n, method, params})); });
@@ -60,7 +62,7 @@ check('no highlight left', await ev(`document.querySelectorAll('.dropinto').leng
 check('oral not draggable', await ev(`document.querySelector('#new tr[data-id="5"] .dname').draggable`), false);
 await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
 check('saved together', await ev(`document.querySelector('.card table').innerText.replace(/\\s+/g,' ')`),
-  '项目 剂量 溶媒 溶媒量 金额 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥2.25 ↳ 地塞米松 5g ↑ 同瓶 ¥5.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
+  '项目 剂量 溶媒 溶媒量 金额 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥1.00 ↳ 地塞米松 5g ↑ 同瓶 ¥1.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
 await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(500); await open('/nurse');
 check('nurse sees the bottle', await ev(`document.querySelector('.wait p').innerText`), '头孢 0.75g × 3 = 2.25g + 地塞米松 5g + 维生素C 1g + 5%葡萄糖 250ml\n利巴韦林 1g');
 // 联合用药: dragged together there, together when the combo is ticked in a 病史
@@ -153,12 +155,17 @@ await ev(`document.querySelector('[action="/send_iv"] button').click()`); await 
 await open('/p?id=1&v=1&edit=1'); await ev(`${row(1)}.querySelector('.qty').value = 9`); await sleep(2800);
 const nurse = () => ev(`fetch('/nurse').then(r => r.text()).then(t => /× (\\d+) =/.exec(t)[1])`);
 check('sent to the nurse: not while typing', await nurse(), '3'); await esc(); check('but on closing', await nurse(), '9');
-await ev(`document.querySelector('[title="新增病史"]').click(); document.querySelectorAll('#histnew .big')[2].click()`); check('＋, 家族史', [await isOpen('histnew'), await isOpen('hist2')], [false, true]);
-await write('#hist2 textarea', '父亲高血压'); await esc();
-check('its box appears', await ev(`[...document.querySelectorAll('.chip')].map(c => c.textContent).join()`), '家族史');
-await ev(`document.querySelector('.chip').click()`); check('and opens its text', [await isOpen('hist2'), await ev(`document.querySelector('#hist2 textarea').value`)], [true, '父亲高血压']);
-if (process.env.SHOT2) { const {writeFileSync} = await import('fs'); writeFileSync(process.env.SHOT2, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); }
-await esc(); if (process.env.SHOT2) { const {writeFileSync} = await import('fs'); writeFileSync(process.env.SHOT2 + '.2.png', Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); }
+const texts = () => ev(`[...document.querySelectorAll('.conds form[id^=hist]:not([hidden]) textarea')].map(t => t.value).join('|')`), stored = () => ev(`fetch('/p?id=1').then(r => r.text()).then(t => [...new DOMParser().parseFromString(t, 'text/html').querySelectorAll('form[id^=hist]:not([hidden]) textarea')].map(t => t.value).join('|'))`);
+await open('/p?id=1'); await ev(`document.querySelector('[title="新增病史"]').click(); document.querySelectorAll('#histnew .big')[2].click()`);
+check('＋, 家族史: its box, ready to type in', [await isOpen('histnew'), await ev(`document.activeElement.form.getAttribute('id')`)], [false, 'hist2']);
+const lines = '父亲高血压，母亲糖尿病，'.repeat(12), tall = () => ev(`(b => [b.offsetHeight, b.scrollHeight <= b.clientHeight])(document.querySelector('#hist2 textarea'))`), [low] = await tall();
+await cmd('Input.insertText', {text: lines}); const [now, fits] = await tall(); check('grows with the text', [now > low * 1.5, fits], [true, true]);
+await esc(); check('Esc saves, page stays', [await stored(), await at(), await said('#hist2')], [lines, '/p?id=1', '✓ 已自动保存']);
+await open('/p?id=1'); const again = await tall(); check('opened again: all of it shown', [await texts(), again[0] === now, again[1]], [lines, true, true]);
+await ev(`document.querySelector('#hist2 textarea').focus()`); await cmd('Input.insertText', {text: '无'}); await ev(`document.activeElement.blur(); document.querySelector('.box > a').click()`); await sleep(900);
+check('typed, then a click elsewhere: saved and shown', [(await texts()).includes('无'), (await stored()).includes('无')], [true, true]);
+await open('/p?id=1'); if (process.env.SHOT2) { const {writeFileSync} = await import('fs'); writeFileSync(process.env.SHOT2, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); }
+await ev(`document.querySelector('#hist2 textarea').select()`); await cmd('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8}); await esc(); check('emptied: removed', await stored(), '');
 await open('/p?id=1&info=1'); await write('[name=phone]', '138'); await ev(`document.querySelector('a.back').click()`); await sleep(900);
 check('修改信息: 返回 saves', [await at(), await ev(`document.body.innerText.includes('电话：138')`)], ['/p?id=1', true]);
 await open('/drug?id=3'); await write('[name=maker]', '某厂'); await esc(); await open('/drug?id=3'); check('drug page: Esc saves', await ev(`document.querySelector('[name=maker]').value`), '某厂');
@@ -181,6 +188,12 @@ await type('per','0.6'); check('retyped', await vals(), ['4','0.6','2.4',true]);
 await type('per','0.5');
 await type('qty','2'); check('counted again', await vals(), ['2','0.5','1',true]);
 const edit = async (o) => { await ev(`editDrug(${row(1)}.querySelector('.dname'))`); await ev(`(()=>{const d=document.querySelector('.editdrug'); for (const [k,x] of Object.entries(${JSON.stringify(o)})) d.querySelector('[name='+k+']').value=x; d.querySelector('.x').click()})()`); await sleep(400); };
+await ev(`editDrug(${row(1)}.querySelector('.dname'))`);
+const pack = sel => ev(`document.querySelector('${sel} .pack').textContent`), put = (sel, x) => ev(`(e => { e.value = '${x}'; e.dispatchEvent(new Event('input', {bubbles: true})) })(document.querySelector('${sel}'))`);
+check('popup: the price and what it is for', [await pack('.editdrug'), await ev(`document.querySelector('.editdrug [name=price]').value`)], ['0.75g × 3', '1']);
+await put('.editdrug [name=count]', 4); check('follows 默认单位数', await pack('.editdrug'), '0.75g × 4'); await put('.editdrug [name=count]', 3); await ev(`document.querySelector('.editdrug .x').click()`); await sleep(100);  // closed, and gone
+await edit({price: 24}); check('price saved', await ev(`fetch('/drugs').then(r => r.text()).then(t => t.includes('¥24.00 / 0.75g × 3'))`), true);
+await put('#newdrug [name=unit]', 'mg'); await put('#newdrug [name=dose]', 250); await put('#newdrug [name=count]', 24); check('新增药品: likewise', await pack('#newdrug'), '250mg × 24');
 await edit({count: 5}); check('drug default count changed: own per kept', await vals(), ['2','0.5','1',true]);
 check('still one bottle', await ev(`document.querySelectorAll('#newiv tr.bottle').length`), 2);
 await edit({dose: 0.8}); check('drug default per changed: used here', await vals(), ['2','0.8','1.6',true]);

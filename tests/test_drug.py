@@ -67,7 +67,7 @@ delete_combo({"id": str(cid)})
 # the edit page speaks in the drug's own unit, example included
 db.execute("INSERT INTO drug(id, name, unit, route) VALUES(61, '戊', '<片>', 0)")
 page = drug_page({"id": "61"})
-assert page.count("<span class=u>&lt;片&gt;</span>") == 5 and "0.75g" not in page  # 单位剂量, 单价, 成本, and twice in the example
+assert page.count("<span class=u>&lt;片&gt;</span>") == 3 and page.count("<span class=pack>1&lt;片&gt;</span>") == 2 and "0.75g" not in page  # 单位剂量, twice in the example; 单价, 成本
 db.execute("DELETE FROM drug WHERE id = 61")
 # ➕未找到需要的药物？添加, always next to each drug picker's search box: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
 from emr.pages.drug import drug_row_page
@@ -89,8 +89,19 @@ assert db.execute("SELECT unit, dose, count FROM drug WHERE id=?", (did,)).fetch
 html = drug_row_page({"id": str(did), "fluids": "1"})
 assert f'name=n{did} type=number step=any min=0 placeholder="单位数" value="5"' in html and 'placeholder="单位剂量" value="1"' in html  # no 单位剂量: 1mg × 5
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "g", "dose": "0.75", "count": "3"})
+# the price is for 单位剂量 × 默认单位数, not per unit
+save_drug({"name": "阿莫西林胶囊", "route": "口服", "unit": "mg", "dose": "250", "count": "24", "price": "12"})
+amo, = db.execute("SELECT id FROM drug WHERE name = '阿莫西林胶囊'").fetchone()
+assert "¥12.00 / 250mg × 24" in drugs_page({}) and drug_page({"id": str(amo)}).count("<span class=pack>250mg × 24</span>") == 2
+save_combo({"name": "盒", "t%d" % amo: "on", "n%d" % amo: "12", "fee": "1"})
+assert [t for _, n, _, t, *_ in combos() if n == "盒"] == [7] and "联合用药 ¥7.00" in drug_pickers("new", {}, combos=True)  # half a box + 1
+from emr.pages.drug import save_defaults
+save_defaults({"id": str(amo), "unit": "mg", "dose": "250", "count": "12", "price": "6"})  # the double-click popup
+assert db.execute("SELECT count, price FROM drug WHERE id=?", (amo,)).fetchone() == (12, 6)
+save_defaults({"id": str(amo), "unit": "mg", "dose": "250", "count": "12"}); assert db.execute("SELECT price FROM drug WHERE id=?", (amo,)).fetchone() == (6,)
+db.execute("DELETE FROM combo WHERE name = '盒'"); db.execute("DELETE FROM drug WHERE id=?", (amo,))
 assert "单位剂量 0.75g" in drugs_page({}) and "默认 0.75g × 3 = 2.25g" in drugs_page({})
-assert 'name=dose type=number step=any min=0 value="0.75"' in drug_page({"id": str(did)})
+assert 'name=dose oninput="showUnit(this)" type=number step=any min=0 value="0.75"' in drug_page({"id": str(did)})
 save_drug({"id": str(did), "name": "地塞米松", "route": "静脉注射", "unit": "mg"})  # emptied: ticked with nothing filled in
 assert db.execute("SELECT dose, count FROM drug WHERE id=?", (did,)).fetchone() == (None, None)
 assert 'placeholder="单位数" value=""' in drug_row_page({"id": str(did)})

@@ -32,8 +32,8 @@ CREATE TABLE IF NOT EXISTS patient(
 CREATE TABLE IF NOT EXISTS drug(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, maker TEXT, unit TEXT NOT NULL,
     route INTEGER NOT NULL DEFAULT 0,   -- index into ROUTES; 1 = IV drip
-    price REAL NOT NULL DEFAULT 0,      -- yuan per unit
-    cost REAL,                          -- what the clinic pays per unit (optional)
+    price REAL NOT NULL DEFAULT 0,      -- yuan for one 默认总量, 单位剂量 × 默认单位数 (e.g. a box of 0.25g × 24), see UNIT_PRICE
+    cost REAL,                          -- what the clinic pays for the same amount (optional)
     note TEXT,
     deleted INTEGER NOT NULL DEFAULT 0);  -- deleted drugs are hidden but kept, so old prescriptions still name them
 CREATE TABLE IF NOT EXISTS choice(      -- the lists edited on the settings page
@@ -112,6 +112,14 @@ for table, column, decl in [
                 db.execute(f"UPDATE combo_drug SET qty = qty * {spec.format('combo_drug')} WHERE {spec.format('combo_drug')} IS NOT NULL")
                 db.execute("UPDATE drug SET dose = spec, unit = spec_unit, price = price / spec, cost = cost / spec WHERE spec > 0 AND spec_unit > ''")
                 db.execute("UPDATE drug SET count = CAST(substr(presets, 1, instr(presets || ' ', ' ') - 1) AS REAL) WHERE presets > ''")
+# What one unit (g, 粒) of drug d costs, as SQL: its price is for 单位剂量 × 默认单位数; one left empty counts as 1
+PACK = "(COALESCE(NULLIF(d.dose, 0), 1) * COALESCE(NULLIF(d.count, 0), 1))"
+UNIT_PRICE = f"(d.price / {PACK})"
+if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+    with db:  # once: prices used to be per unit; now for 单位剂量 × 默认单位数, so every bill stays what it was
+        db.execute("BEGIN")  # prices and the mark that they are done together, or neither
+        db.execute(f"UPDATE drug AS d SET price = ROUND(price * {PACK}, 6), cost = ROUND(cost * {PACK}, 6)")
+        db.execute("PRAGMA user_version = 1")
 if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'patient_history'").fetchone():
     with db:  # once: the old single text goes to its types: under 家族史 / 手术或者外伤史 as headed there, anything else to 过往病史
         db.execute("BEGIN")  # table and texts together, or neither
@@ -148,7 +156,7 @@ def setting(key):  # "" if never set
 
 # A prescription line's price per unit, unit and 单位剂量, as SQL over rx, drug d and visit: the drug's current price and unit
 # until the visit is paid (a price or unit set after prescribing counts), then the copies pay() froze in rx.
-RX_LINE = """CASE WHEN visit.paid IS NULL THEN d.price ELSE rx.price END,
+RX_LINE = f"""CASE WHEN visit.paid IS NULL THEN {UNIT_PRICE} ELSE rx.price END,
     CASE WHEN visit.paid IS NULL THEN d.unit ELSE COALESCE(rx.unit, d.unit) END, rx.dose"""
 
 

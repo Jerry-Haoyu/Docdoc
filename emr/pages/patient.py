@@ -5,7 +5,7 @@ from datetime import date
 
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, RX_LINE, SITES, STATES, VITALS, change, db, one, setting, state
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, RX_LINE, SITES, STATES, UNIT_PRICE, VITALS, change, db, one, setting, state
 from ..ui import BODY, SAVED, age, dose, esc, map_box, num, options, page, tag
 from .drug import new_drug_dialog
 from .rx import amount, drug_pickers, picker, row, ticked_drugs
@@ -46,14 +46,14 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
         <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
     head = f'''<a href="/">← 首页</a><div class=card><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
         性别：{esc(sex or "")} · {age(dob)}岁 · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
-    past, past_dialogs = past_history(pid, f"/p?id={pid}" + (f"&v={vid}" if vid else ""))
+    past, past_dialog = past_history(pid)
     # its own row, above the timeline: allergies are in view before anything is prescribed
     conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病")}</div><div class=allergy>{choices(pid, "allergy", "药物过敏")}</div>
         <div>{past}</div></div>'''
     history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击打开，修改自动保存</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="document.getElementById(\'new\').showModal()">新增病史 <span>⊕</span></button>'
     lists = "".join(f'<datalist id={k}>{"".join(f"<option>{n}" for n, _ in items)}</datalist>' for k, items in (("sites", SITES), ("causes", CAUSES)))
-    dialogs = lists + past_dialogs + new_drug_dialog() + visit_dialog(pid, name)
+    dialogs = lists + past_dialog + new_drug_dialog() + visit_dialog(pid, name)
     current = ""
     if visits:
         v = {v[0]: v for v in visits}[vid]  # KeyError if v isn't one of this patient's visits
@@ -102,20 +102,17 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
 
 
-def past_history(pid, back):
-    """其他病史, one text per type (HISTORY): (＋ and a small box per type written so far, the dialogs they open). ＋ asks for the
-    type first; a box opens its text. back: the page to show again after a change."""
+def past_history(pid):
+    """其他病史, one text per type (HISTORY): (＋ and a box with the whole text of each type written so far, the dialog of ＋). The boxes
+    are edited in place and save themselves; ＋ asks for a type and shows its box (addHistory() in app.js)."""
     texts = dict(db.execute("SELECT kind, text FROM patient_history WHERE patient_id=?", (pid,)))
-    opens = lambda k, css: f'''<button type=button class="{css}" onclick="this.closest('dialog')?.close(); document.getElementById('hist{k}').showModal()">{HISTORY[k]}</button>'''
-    boxes = "".join(opens(k, "chip") for k, kind in enumerate(HISTORY) if kind in texts)
-    pick = f'''<dialog id=histnew class=small><div class=head><h2>选择病史类型</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
-        {"".join(opens(k, "big gray") for k in range(len(HISTORY)))}</dialog>'''
-    edits = "".join(f'''<dialog id=hist{k} class=small><form method=post action=/patient/history data-autosave=on data-back="{back}">
+    boxes = "".join(f'''<form id=hist{k} method=post action=/patient/history data-autosave=on{"" if kind in texts else " hidden"}>
         <input type=hidden name=id value={pid}><input type=hidden name=kind value={kind}>
-        <div class=head><h2>{kind}</h2>{SAVED}<button type=button class=x onclick="done(this.form)">⊗</button></div>
-        <textarea name=text rows=10 autofocus>{esc(texts.get(kind, ""))}</textarea><button class=big>完成</button></form></dialog>''' for k, kind in enumerate(HISTORY))
+        <label>{kind} <small class=saved></small><textarea class=grow name=text rows=1>{esc(texts.get(kind, ""))}</textarea></label></form>''' for k, kind in enumerate(HISTORY))
+    pick = "".join(f"<button type=button class='big gray' onclick='addHistory({k})'>{kind}</button>" for k, kind in enumerate(HISTORY))
     return f'''<b>其他病史：</b> <button type=button title="新增病史" onclick="document.getElementById('histnew').showModal()">＋</button>
-        <div>{boxes or "<small>未填写</small>"}</div>''', pick + edits
+        <div class=notes>{boxes}<small>未填写</small></div>''', f'''<dialog id=histnew class=small><div class=head><h2>选择病史类型</h2>
+        <button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>{pick}</dialog>'''
 
 
 NONE = {"disease": "no_disease", "allergy": "no_allergy"}  # the patient column that says 无 for each list
@@ -379,6 +376,6 @@ def pay(f):  # POST /pay: 现金结账 (method 0) or 电子结账 (method 1)
     with db:
         if db.execute("UPDATE visit SET paid = datetime('now', 'localtime'), pay_method=? WHERE id=? AND paid IS NULL",
                       (method, int(f["v"]))).rowcount:  # freeze what was charged and written: kept whatever changes later
-            db.execute("""UPDATE rx SET (price, unit) = (SELECT price, unit FROM drug WHERE drug.id = rx.drug_id)
+            db.execute(f"""UPDATE rx SET (price, unit) = (SELECT {UNIT_PRICE}, d.unit FROM drug d WHERE d.id = rx.drug_id)
                 WHERE visit_id=?""", (int(f["v"]),))
     return back(int(f["v"]))
