@@ -162,8 +162,11 @@ await ev(`fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 1, not
 // search boxes by keyboard: Enter = the best match, ↑ ↓ = another
 const down = () => key('ArrowDown', 40), up = () => key('ArrowUp', 38), typeIn = async (sel, x) => { await focus(sel); await cmd('Input.insertText', {text: x}); };
 await ev(`(async () => { const post = o => fetch('/settings', {method: 'POST', body: new URLSearchParams(o)}); for (const name of ['心血管', '呼吸']) await post({kind: 'disease_class', name}); for (const name of ['高血压', '高血脂', '哮喘', '痛风']) await post({kind: 'disease', name}); })()`);
-await open('/settings'); await ev(`(() => { for (const [n, c] of [['高血压', '心血管'], ['高血脂', '心血管'], ['哮喘', '呼吸']]) { const f = [...document.querySelectorAll('li form')].find(f => f.textContent.includes(n)), s = f.elements.class; s.value = [...s.options].find(o => o.text === c).value; s.dispatchEvent(new Event('change', {bubbles: true})); } })()`); await sleep(400);
-check('设置: class saved in place', [await ev(`[...document.querySelectorAll('li form .saved')].filter(x => x.textContent.includes('✓')).length`), await at()], [3, '/settings']);
+const leaf = n => `[...document.querySelectorAll('.tree li form')].find(f => f.textContent.includes('${n}'))`, shownTree = () => ev(`[...document.querySelectorAll('.tree[open]')].map(d => d.querySelector('summary').innerText.trim() + ':' + [...d.querySelectorAll('li form')].map(f => f.firstElementChild.nextElementSibling.nextSibling.textContent.trim())).join('|')`);
+await open('/settings'); check('设置: classes closed', await shownTree(), '');
+for (const [n, c] of [['高血压', '心血管'], ['高血脂', '心血管'], ['哮喘', '呼吸']]) { await ev(`(f => { const s = f.elements.class; s.value = [...s.options].find(o => o.text === '${c}').value; s.dispatchEvent(new Event('change', {bubbles: true})); })(${leaf(n)})`); await sleep(700); }
+check('moved to its class, which is open', await shownTree(), '呼吸 1:哮喘');
+await ev(`document.querySelector('.tree summary').click()`); check('a click opens a class', await shownTree(), '心血管 2:高血压,高血脂|呼吸 1:哮喘'); await photo('tree.png');
 const list = () => ev(`[...document.querySelectorAll('#diseaserows tr')].filter(r => r.offsetHeight).map(r => (r.matches('.at') ? '>' : '') + r.innerText.trim()).join()`), have = () => ev(`[...document.querySelector('.conds ol').children].map(x => x.innerText.replace('✕', '').trim()).join()`);
 await open('/p?id=1'); check('list closed', await list(), ''); await focus('[data-tbody=diseaserows]'); check('opened: everything by class', await list(), '心血管,高血压,高血脂,呼吸,哮喘,未分类,痛风'); await photo('classes.png');
 await enter(); check('Enter with nothing typed: nothing', [await have(), await at()], ['未填写,无', '/p?id=1']);
@@ -184,7 +187,7 @@ await key('ArrowDown', 40); await enter(); check('↓ Enter: 过往病史', awai
 await open('/drugs'); await ev(`document.getElementById('newdrug').showModal()`); check('a window opens on its first box, not on ✕', await on(), 'route');
 await open('/'); await typeIn('[data-tbody=prows]', '欧阳锋'); await enter(); await sleep(1100); check('home page, no such patient: a new one, name filled in', [(await at()).startsWith('/p?name='), await ev(`document.querySelector('[name=name]').value`)], [true, '欧阳锋']);
 await open('/'); await typeIn('[data-tbody=prows]', 'cs'); await enter(); await sleep(1100); check('home page: Enter opens the patient', await at(), '/p?id=1');
-await open('/settings'); await ev(`(b => { b.focus(); b.value = '回车病'; })(document.querySelector('form:has([value=disease]) [name=name]'))`); await enter(); await sleep(700);
+await open('/settings'); await ev(`document.querySelector('.tree summary').click(); (b => { b.focus(); b.value = '回车病'; })(document.querySelector('.tree [name=name]'))`); await enter(); await sleep(700);
 check('设置: Enter adds, ready for the next', [await ev(`document.body.innerText.includes('回车病')`), await on()], [true, 'name']);
 } else if (part === 'autosave') {
 await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click()`);
@@ -228,6 +231,15 @@ await ev(`document.querySelector('#new .when').focus()`); for (const c of '2020-
 await sleep(2300); check('not saved while typing', await visits(), '五'); await cmd('Input.insertText', {text: '8:30'}); await write('#new [name=note3]', '旧'); await esc();
 check('a record in the past, first on the timeline', [await visits(), await ev(`document.querySelector('.card h3:last-of-type') && document.body.innerText.includes('病史 2020-01-02 08:30')`)], ['旧|五', true]);
 await ev(`window.confirm = () => true; document.querySelector('.box .del button').click()`); await sleep(900);
+await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click()`); await sleep(200);
+const cal = await ev(`(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector('#new [title="选择日期"]').getBoundingClientRect())`);
+await mouse('mousePressed', cal); await mouse('mouseReleased', cal, 0); await sleep(500); await photo('calendar.png');
+await esc(); check('Esc closes the calendar only', await isOpen('new'), true); await esc(); check('and once more, the window', await isOpen('new'), false);
+await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click(); document.querySelector('#new .when').value = '2020/1/2 8:30'; HTMLInputElement.prototype.showPicker = function () { window.picked = this.value; }; document.querySelector('#new [title="选择日期"]').click()`);
+check('📅 opens at the day in the box, takes no room', await ev(`[picked, document.querySelector('#new .day').offsetWidth]`), ['2020-01-02', 0]);
+await ev(`(d => { d.value = '2019-03-05'; d.dispatchEvent(new Event('input')); })(document.querySelector('#new .day'))`);
+check('a day picked: the time stays', [await date(), await ev(`document.querySelector('#new .when').checkValidity()`)], ['2019-03-05 8:30', true]);
+await ev(`document.querySelector('#new .when').value = document.querySelector('#new .when').defaultValue`);
 await open('/p?id=1&v=1&edit=1'); await write('#edit [name=note3]', '四'); await open('/drugs'); check('another page opened: saved', await visits(), '四');
 await open('/p?id=1&v=1&edit=1'); await ev(`window.confirm = () => (window.asked = (window.asked || 0) + 1, false); ${row(3)}.hidden = false; ${row(3)}.querySelector('.tick').click()`);
 await esc(); check('ticked without an amount: asks, stays open', [await ev('window.asked'), await isOpen('edit'), await said('#edit')], [1, true, '还没保存：有内容没填好']);

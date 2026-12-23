@@ -282,7 +282,8 @@ def visit_dialog(pid, name, v=None):
 <input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
 <div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"} <small>Enter 下一格，Shift+Enter 换行，Esc 保存并关闭</small></h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
 <p><label>日期 <input name=created class=when value="{(created or str(datetime.now()))[:16]}" pattern="{WHEN}" title="如 2025-3-5 14:30，或只写日期 2025-3-5" autocomplete=off></label>
-  <small>直接输入即可改成任何时间，如 2025-3-5 14:30，或只写日期</small></p>{"" if v else past_rx(pid)}
+  <button type=button title="选择日期" aria-label="选择日期" onclick="pickDay(this)">📅</button><input type=date class=day tabindex=-1 aria-hidden=true min=1900-01-01 max={date.today()} oninput="setDay(this)">
+  <small>点 📅 选日期，或直接输入即可改成任何时间，如 2025-3-5 14:30，或只写日期</small></p>{"" if v else past_rx(pid)}
 <div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>

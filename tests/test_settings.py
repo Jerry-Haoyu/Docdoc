@@ -58,4 +58,14 @@ for bad in ({"id": str(ids["哮喘"]), "class": "999"}, {"id": str(ids["哮喘"]
         raise AssertionError(bad)
     except KeyError:
         pass
+# 设置's tree: each class with its own diseases and its own box
+def tree(q={}):
+    return {re.search(r"<summary>(.*?) <small>", d)[1]: (d.startswith(" open"), re.findall(r"value=\d+>\s+(\S+) <select", d)) for d in settings_page(q).split("<details class=tree")[1:]}
+assert tree() == {"心血管&lt;": (False, ["冠心病", "痛风", "高血压"]), "未分类": (False, ["哮喘"])}  # 痛风 was 未分类: adding it in a class moved it
+skin = int(save_settings({"kind": "disease_class", "name": "皮肤"}).split("class=")[1])  # a new class: open, ready for its diseases
+assert tree({"add": "disease", "class": str(skin)})["皮肤"] == (True, [])
+assert save_settings({"kind": "disease", "name": "痛风", "class": str(skin)}) == f"/settings?add=disease&class={heart}"  # in another class: shown there, not moved
+assert save_settings({"kind": "disease", "id": str(ids["哮喘"]), "class": str(skin)}) == f"/settings?add=disease&class={skin}" and tree()["皮肤"][1] == ["哮喘"]
+assert save_settings({"kind": "disease", "del": str(ids["哮喘"])}) == f"/settings?add=disease&class={skin}" and tree()["皮肤"][1] == []
+assert save_settings({"kind": "disease_class", "del": str(heart)}) == "/settings?add=disease" and tree({"add": "disease"})["未分类"] == (True, ["冠心病", "痛风", "高血压"])
 print("ok")

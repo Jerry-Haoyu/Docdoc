@@ -148,3 +148,8 @@ dialog::backdrop{background:#0006}
 .amounts small{flex-basis:100%}.amounts{display:flex;flex-wrap:wrap;align-items:center;gap:.4em;max-width:30em;margin:.4em 0}.amounts input{flex:1 1 0;width:0;min-width:0}.grid2 .amounts{margin:0;max-width:none}.optional .amounts,.optional [name=maker]{grid-column:1/-1}  /* [单位剂量]([单位]) × [默认单位数] */
 .optional textarea{grid-column:1/-1;width:100%;padding:.7em}
 .optional input,.optional textarea{border-color:#e5e7eb;background:#fafafa}
+label:has(>.when){display:inline-block}  /* 📅 beside it */
+.day{width:0;min-width:0;padding:0;border:0;margin:0;opacity:0}  /* 日期's 📅: only its calendar shows; no width: Enter skips it */
+/* 设置: 基础疾病, class by class */
+.tree{border-bottom:1px solid #e5e7eb;padding:.4em 0}.tree summary{cursor:pointer;font-weight:bold;padding:.2em 0}
+.tree>:not(summary){margin-left:1.2em}.tree+form{margin-top:.8em}

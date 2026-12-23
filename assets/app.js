@@ -392,6 +392,15 @@ function newVisit() {  // 新增病史: its 日期 starts at the current minute,
   }
   document.getElementById('new').showModal();
 }
+function pickDay(button) {  // 日期's 📅: the browser's own calendar, opened at the day in the box
+  const day = button.nextElementSibling, [y, m = '', d = ''] = button.form.elements.created.value.match(/\d+/g) || [''];
+  day.value = `${y}-${m.padStart(2, 0)}-${d.padStart(2, 0)}`;
+  day.showPicker();
+}
+function setDay(day) {  // a day picked: into the box, the time there stays
+  const box = day.form.elements.created, time = (box.value.match(/\d+/g) || []).slice(3, 5).join(':');
+  if (day.value) box.value = `${day.value} ${time}`.trim();
+}
 document.addEventListener('beforeinput', e => {  // 日期: the first key clears what was filled in ...
   if (e.target.matches?.('.when') && e.target.value === e.target.defaultValue) e.target.value = '';
 });
