@@ -17,6 +17,12 @@ def amount_hint(unit=""):
     return f"<small>开处方时：单位剂量 × 单位数 = 总量，如 0.75{u} × 3 = 2.25{u}；两个数都可以在处方里修改（没有填单位剂量的按 1 计）。单价和成本是一份默认总量（单位剂量 × 默认单位数，如一盒）的价钱；处方开多开少，按比例计价</small>"
 
 
+def amounts(unit="", per=None, count=None):  # one line: [单位剂量]([单位]) × [默认单位数]; editDrug() in app.js has the same
+    return f'''<div class=amounts><input name=dose oninput="showUnit(this)" type=number step=any min=0 value="{num(per) if per else ""}" placeholder="单位剂量" title="单位剂量，如 0.75；可不填">
+        (<input name=unit oninput="showUnit(this)" value="{esc(unit)}" placeholder="单位" title="单位：g / mg / 粒 / 片 / 支">)
+        × <input name=count oninput="showUnit(this)" type=number step=any min=0 value="{num(count) if count else ""}" placeholder="默认单位数" title="默认单位数，如 3；可不填"></div>'''
+
+
 def new_drug_dialog():
     """种类 and 名字 are required; the gray boxes are optional. Opened from a drug picker (openDrug() in app.js), createDrug() saves
     the drug without leaving the page and puts it, ticked, in that picker; otherwise it is an ordinary form."""
@@ -26,8 +32,7 @@ def new_drug_dialog():
 <div class=grid2><input name=route list=routes required pattern="{"|".join(ROUTES)}" title="{kinds}" placeholder="🔍 种类：{kinds}" autocomplete=off>
   <input name=name required placeholder="名字"></div>
 <div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价：一份默认总量多少元">
-  <input name=cost type=number step=any min=0 placeholder="成本：一份默认总量多少元"><input name=unit oninput="showUnit(this)" placeholder="单位：g / mg / 粒 / 片 / 支">
-  <input name=dose type=number step=any min=0 oninput="showUnit(this)" placeholder="单位剂量，如 0.75"><input name=count type=number step=any min=0 oninput="showUnit(this)" placeholder="默认单位数，如 3">
+  <input name=cost type=number step=any min=0 placeholder="成本：一份默认总量多少元">{amounts()}
   <textarea name=note rows=2 placeholder="说明"></textarea></div>
 <p>单价、成本：元 / <b class=pack>{pack('', None, None)}</b></p><p>{amount_hint()}</p>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
@@ -50,17 +55,12 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
 def drug_page(q):  # edit one drug
     did, name, maker, unit, route, price, cost, note, per_unit, count = one(
         "SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),))
-    per = unit_text(unit)
     return page(f'''<a class=back href="/">← 首页</a><form class=card method=post action=/drug data-autosave=on data-back="/"><h2>编辑药品 {SAVED}</h2>
         <input type=hidden name=id value={did}>
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
         <label>厂商 <input name=maker value="{esc(maker or "")}"></label>
-        <label>单位 <input name=unit oninput="showUnit(this)" value="{esc(unit)}" placeholder="g / mg / 粒 / 片 / 支"> <small>总量按这个单位</small></label>
-        <label>单位剂量 <input class=qty name=dose oninput="showUnit(this)" type=number step=any min=0 value="{num(per_unit) if per_unit else ""}" placeholder="如 0.75"> {per}
-          <small>可不填</small></label>
-        <label>默认单位数 <input class=qty name=count oninput="showUnit(this)" type=number step=any min=0 value="{num(count) if count else ""}" placeholder="如 3">
-          <small>可不填</small></label>
+        <p>单位剂量（单位）× 默认单位数</p>{amounts(unit, per_unit, count)}
         <p>{amount_hint(unit)}</p>
         <label>单价（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=price type=number step=any min=0 value="{num(price)}"></label>
         <label>成本（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>

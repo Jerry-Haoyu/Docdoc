@@ -67,7 +67,7 @@ delete_combo({"id": str(cid)})
 # the edit page speaks in the drug's own unit, example included
 db.execute("INSERT INTO drug(id, name, unit, route) VALUES(61, '戊', '<片>', 0)")
 page = drug_page({"id": "61"})
-assert page.count("<span class=u>&lt;片&gt;</span>") == 3 and page.count("<span class=pack>1&lt;片&gt;</span>") == 2 and "0.75g" not in page  # 单位剂量, twice in the example; 单价, 成本
+assert page.count("<span class=u>&lt;片&gt;</span>") == 2 and page.count("<span class=pack>1&lt;片&gt;</span>") == 2 and "0.75g" not in page  # twice in the example; 单价, 成本
 db.execute("DELETE FROM drug WHERE id = 61")
 # ➕未找到需要的药物？添加, always next to each drug picker's search box: made with just a name and a 种类, answered with its row, ticked and waiting for a quantity
 from emr.pages.drug import drug_row_page

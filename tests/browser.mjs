@@ -29,6 +29,7 @@ await cmd('Emulation.setDeviceMetricsOverride', {width: 1300, height: 1000, devi
 const open = async u => { await cmd('Page.navigate', {url: `http://127.0.0.1:${WEB}${u}`}); await sleep(700); };
 await cmd('Fetch.enable', {handleAuthRequests: true}); await open('/'); await cmd('Fetch.disable');
 check('logged in', await ev(`!!document.querySelector('.portal')`), true);
+const photo = async f => { if (process.env.SHOTS) (await import('fs')).writeFileSync(process.env.SHOTS + f, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64')); };  // to look at
 const row = i => `document.querySelector('dialog[open] tr[data-id="${i}"]')`;
 const mouse = (type, [x, y], b = 1) => cmd('Input.dispatchMouseEvent', {type, x, y, button: 'left', buttons: b, clickCount: 1});
 const drag = async (a, b) => {  // drug a's name onto drug b's, with the mouse
@@ -99,9 +100,9 @@ await search('newiv', '头孢');
 check('button shown though a match exists', await ev(`document.querySelector('#new .adddrug').offsetWidth>0`), true);
 await ev(`document.querySelector('#new .adddrug').click()`);
 check('board prefilled', await ev(`(()=>{const f=document.querySelector('#newdrug form').elements;return [f.route.value,f.name.value,document.activeElement.name]})()`), ['静脉注射','头孢','maker']);
-await fill({maker: '另一厂', unit: 'g', count: 2}); check('same name, other maker', await names('newiv'), ['头孢|另一厂|true', '头孢||false']);
+await fill({maker: '另一厂', unit: 'g', count: 2}); check('same name, other maker', await names('newiv'), ['头孢|另一厂|true']);
 await ev(`document.querySelector('#new .adddrug').click()`); await fill({name:'头孢', maker: '另一厂', unit: 'g', count: 2});
-check('identical again: no duplicate', await names('newiv'), ['头孢|另一厂|true', '头孢||false']);
+check('identical again: no duplicate', await names('newiv'), ['头孢|另一厂|true']);
 await search('newiv', '');
 await ev(`document.querySelector('#newiv tr:has(.tick:checked) .tick').click(); [1,2,3,4].forEach(i=>{const r=document.querySelector('#newiv tr[data-id="'+i+'"]'); r.hidden=false; r.querySelector('.tick').click(); r.querySelector('.qty').value ||= 1}); ${row(1)}.querySelector('[name=f1]').value='1'; ${row(1)}.querySelector('[name=m1]').value='250'`);
 await ev(`openDrug(document.querySelector('#new .adddrug'),'new','静脉注射',1)`); await fill({name:'第五', count: 1});
@@ -127,6 +128,17 @@ check('combo form: added, no fluid', [await names('cnewiv'), await ev(`document.
 await open('/'); await ev(`document.getElementById('newcombo').showModal(); document.querySelector('#newcombo .adddrug').click(); document.getElementById('newdrug').close()`); await sleep(100);
 await ev(`window.mark=1; document.getElementById('newdrug').showModal()`); await fill({route:'口服', name:'首页药'}); await sleep(500);
 check('home page board still an ordinary form', await ev(`window.mark ?? null`), null);
+// chosen from a search: the box is empty again, and has the cursor unless an amount is still to be filled in
+await open('/p?id=1'); await ev(`document.getElementById('new').showModal()`);
+const click = sel => ev(`document.querySelector('${sel}').click()`), box = (t = 'newiv') => ev(`[document.querySelector('[data-tbody=${t}]').value, document.activeElement.dataset.tbody || document.activeElement.name]`);
+const showing = () => ev(`[...document.querySelectorAll('#newiv tr')].filter(r => !r.hidden).map(r => r.dataset.id).join()`);
+await ev(`document.querySelector('[data-tbody=newiv]').focus()`); await search('newiv', '利巴'); await click('#newiv tr[data-id="4"] .tick');
+check('ticked: cleared, ready for the next', [await box(), await showing()], [['', 'newiv'], '4']);
+await search('newiv', '维生素'); await click('#newiv tr[data-id="3"] .tick'); check('no default amount: cursor there', [await box(), (await showing()).split(',').sort().join()], [['', 'n3'], '3,4']);
+await search('newiv', '地塞'); await ev(`(q => { q.focus(); q.value = 7; q.dispatchEvent(new Event('input', {bubbles: true})) })(document.querySelector('#newiv [name=n2]'))`);
+check('amount typed instead: cursor stays', await box(), ['', 'n2']);
+await search('newiv', '头孢'); await click('#newiv tr[data-id="4"] .tick'); check('unticked: search stays', (await box())[0], '头孢');
+await open('/'); await search('prows', '测试'); await ev(`addEventListener('click', e => e.preventDefault()); document.querySelector('#prows tr:not([hidden]) a.row').click()`); check('home page: patient opened, cleared', (await box('prows'))[0], '');
 await open('/'); const shown = () => ev(`[...document.querySelectorAll('.pages > *')].map(e => getComputedStyle(e).visibility).join()`);
 await ev(`document.querySelector('[title="下一页"]').click()`); check('> shows the second page of 数据', await shown(), 'hidden,visible');
 await ev(`document.querySelector('.data [name=weeks]').onchange()`); await sleep(700); check('and changing 周 stays on it', await shown(), 'hidden,visible');
@@ -219,6 +231,8 @@ await type('qty','2'); check('counted again', await vals(), ['2','0.5','1',true]
 const edit = async (o) => { await ev(`editDrug(${row(1)}.querySelector('.dname'))`); await ev(`(()=>{const d=document.querySelector('.editdrug'); for (const [k,x] of Object.entries(${JSON.stringify(o)})) d.querySelector('[name='+k+']').value=x; d.querySelector('.x').click()})()`); await sleep(400); };
 await ev(`editDrug(${row(1)}.querySelector('.dname'))`);
 const pack = sel => ev(`document.querySelector('${sel} .pack').textContent`), put = (sel, x) => ev(`(e => { e.value = '${x}'; e.dispatchEvent(new Event('input', {bubbles: true})) })(document.querySelector('${sel}'))`);
+const line = sel => ev(`(b => b.map(i => i.name).join() + (Math.max(...b.map(i => i.offsetTop)) - Math.min(...b.map(i => i.offsetTop)) < 3 && b.every(i => i.offsetWidth > 60)))([...document.querySelectorAll('${sel} .amounts input')])`);
+check('popup: 单位剂量(单位) × 默认单位数 in one line', await line('.editdrug'), 'dose,unit,counttrue'); await photo('popup.png');
 check('popup: the price and what it is for', [await pack('.editdrug'), await ev(`document.querySelector('.editdrug [name=price]').value`)], ['0.75g × 3', '1']);
 await put('.editdrug [name=count]', 4); check('follows 默认单位数', await pack('.editdrug'), '0.75g × 4'); await put('.editdrug [name=count]', 3); await ev(`document.querySelector('.editdrug .x').click()`); await sleep(100);  // closed, and gone
 await edit({price: 24}); check('price saved', await ev(`fetch('/drugs').then(r => r.text()).then(t => t.includes('¥24.00 / 0.75g × 3'))`), true);
@@ -235,10 +249,11 @@ await type('per','0.5'); await ev(`document.querySelector('#new form').requestSu
 check('saved with its own 单位剂量 and 厂商', await ev(`document.querySelector('.card table').innerText.includes('0.5g × 2 = 1g') && document.querySelector('.card table').innerText.includes('华北制药')`), true);
 const units = f => ev(`[...new Set([...document.querySelectorAll('${f} .u')].map(u => u.textContent))].join()`);
 const unit = (f, x) => ev(`(()=>{const u=document.querySelector('${f} [name=unit]'); u.value='${x}'; u.dispatchEvent(new Event('input'))})()`);
-await open('/drug?id=1'); check('edit page: the drug\'s unit', await units('form'), 'g');
+await open('/drug?id=1'); check('edit page: one line', await line('form'), 'dose,unit,counttrue'); await photo('page.png');
+check('edit page: the drug\'s unit', await units('form'), 'g');
 await unit('form', '支'); check('follows 单位 as typed', await units('form'), '支');
 await unit('form', ''); check('no unit', await units('form'), '单位');
-await open('/drugs'); await unit('#newdrug', 'mg'); check('新增药品 too', await units('#newdrug'), 'mg');
+await open('/drugs'); await ev(`document.getElementById('newdrug').showModal()`); check('新增药品: one line', await line('#newdrug'), 'dose,unit,counttrue'); await photo('new.png'); await unit('#newdrug', 'mg'); check('新增药品 too', await units('#newdrug'), 'mg');
 await ev(`document.querySelector('#newdrug form').reset()`); await sleep(50); check('and back when emptied', await units('#newdrug'), '单位');
 }
 ws.close();

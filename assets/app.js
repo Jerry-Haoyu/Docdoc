@@ -13,6 +13,23 @@ async function filter(input) {
   for (const row of [...kept, ...rows]) { row.hidden = false; tbody.append(row); }
   seatAll(tbody);  // a shared bottle stays together
 }
+// Something was chosen: its search box is emptied, ready for the next one. In a picker the rows not ticked are only hidden, not
+// moved as filter() does: moving a row would take the cursor out of its boxes.
+const searchOf = row => document.querySelector(`.search[data-tbody="${row.parentNode.id}"]`);
+function chosen(row, next) {  // next: put the cursor in the search box too
+  const input = searchOf(row);
+  if (!input) return;
+  if (input.value) {
+    input.value = '';
+    input.n = (input.n || 0) + 1;  // an answer still on its way is too late
+    for (const r of row.parentNode.rows) r.hidden = !r.querySelector('.tick:checked');
+  }
+  if (next) input.focus();
+}
+document.addEventListener('click', e => {  // home page: a patient, drug or 联合用药 opened; the box is empty on coming back
+  const row = e.target.closest?.('a.row')?.closest('tr'), input = row && searchOf(row);
+  if (input?.value) { input.value = ''; filter(input); }
+});
 // ➕未找到需要的药物？添加, next to a drug picker's search box: the full 新增药品 board, on top of whatever is open, with the
 // picker's 种类 and what was typed in the search filled in. Always offered: the same drug may come from another 厂商.
 function openDrug(button, prefix, route, fluids) {
@@ -40,6 +57,7 @@ function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_
       mine = row;
       row.hidden = false;
       tbody.prepend(row);
+      chosen(row);
       if (!box().checked) { box().checked = true; tick(box()); }
     } else if (isNew) {  // there it can only be searched for
       box().checked = false;
@@ -174,9 +192,9 @@ function editDrug(name) {
   const d = name.dataset, row = name.closest('tr'), dialog = document.createElement('dialog');
   dialog.className = 'editdrug';
   dialog.innerHTML = `<div class=head><h3></h3><small class=saved>关闭时自动保存</small><button type=button class=x>⊗</button></div>
-    <label>单位 <input class=qty name=unit placeholder="g / 粒 / 片"></label>
-    <label>单位剂量 <input class=qty name=dose type=number step=any min=0 placeholder="如 0.75"></label>
-    <label>默认单位数 <input class=qty name=count type=number step=any min=0 placeholder="如 3"></label>
+    <p>单位剂量（单位）× 默认单位数</p>
+    <div class=amounts><input name=dose type=number step=any min=0 placeholder="单位剂量" title="单位剂量，如 0.75">
+      (<input name=unit placeholder="单位" title="单位：g / mg / 粒 / 片 / 支">) × <input name=count type=number step=any min=0 placeholder="默认单位数" title="默认单位数，如 3"></div>
     <label>单价（元 / <b class=pack></b>） <input class=qty name=price type=number step=any min=0></label>
     <p><small>开处方时：单位剂量 × 单位数 = 总量；两个数都可以在处方里修改</small></p>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
@@ -392,6 +410,7 @@ addEventListener('pagehide', () => {  // the window closed, or another link clic
 function newPatient(link) {
   const q = document.querySelector('[data-tbody=prows]').value.trim();
   link.href = /^[\u4e00-\u9fff·]+$/.test(q) ? '/p?name=' + encodeURIComponent(q) : '/p';
+  document.querySelector('[data-tbody=prows]').value = '';
 }
 // Pages made with page(refresh=True) (nurse queue, camera, photos, nurse station): every 2 s, fetch the page again
 // and if it changed, swap in the new #live part (or the whole body if there is none). No reload, so nothing flickers,
@@ -455,15 +474,17 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
 function tick(box) {
   const row = box.closest('tr'), n = row.querySelector('.qty');
   if (!box.checked) leave(row);  // out of any shared bottle
-  else if (!n.value) {  // its 默认单位数, if it has one
-    if (row.dataset.count) n.value = row.dataset.count;
-    else n.focus();
+  else {
+    if (!n.value && row.dataset.count) n.value = row.dataset.count;  // its 默认单位数, if it has one
+    chosen(row, n.value && window.event?.target === box);  // ticked by hand, nothing left to fill in: on to the next
+    if (!n.value) n.focus();
   }
   update(row);
 }
 function typed(input) {  // typing a quantity ticks the row; clearing it unticks
   const row = input.closest('tr');
   if (input.matches('.qty')) row.querySelector('.tick').checked = input.value !== '';
+  if (row.querySelector('.tick').checked) chosen(row);
   update(row);
 }
 function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位剂量 × 单位数
@@ -477,6 +498,7 @@ function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位
 }
 function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers,
   // those in the same picker right under the combo, in order
+  if (box.checked) chosen(box.closest('tr'), true);
   fill(box.form, JSON.parse(box.dataset.fill), box.checked, box.closest('tr'));
 }
 function sameRx(button) {  // 使用上次相同处方 (patient.last_rx): added to what is ticked already; a drug that is gets the last amounts
