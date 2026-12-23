@@ -247,14 +247,14 @@ check('no sideways scroll', await ev(`(()=>{const s=document.querySelector('#new
 await type('per','0.5'); await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
 
 check('saved with its own 单位剂量 and 厂商', await ev(`document.querySelector('.card table').innerText.includes('0.5g × 2 = 1g') && document.querySelector('.card table').innerText.includes('华北制药')`), true);
-const units = f => ev(`[...new Set([...document.querySelectorAll('${f} .u')].map(u => u.textContent))].join()`);
+const units = f => ev(`[...new Set([...document.querySelectorAll('${f} .pack')].map(u => u.textContent))].join()`);
 const unit = (f, x) => ev(`(()=>{const u=document.querySelector('${f} [name=unit]'); u.value='${x}'; u.dispatchEvent(new Event('input'))})()`);
 await open('/drug?id=1'); check('edit page: one line', await line('form'), 'dose,unit,counttrue'); await photo('page.png');
-check('edit page: the drug\'s unit', await units('form'), 'g');
-await unit('form', '支'); check('follows 单位 as typed', await units('form'), '支');
-await unit('form', ''); check('no unit', await units('form'), '单位');
-await open('/drugs'); await ev(`document.getElementById('newdrug').showModal()`); check('新增药品: one line', await line('#newdrug'), 'dose,unit,counttrue'); await photo('new.png'); await unit('#newdrug', 'mg'); check('新增药品 too', await units('#newdrug'), 'mg');
-await ev(`document.querySelector('#newdrug form').reset()`); await sleep(50); check('and back when emptied', await units('#newdrug'), '单位');
+check('edit page: the drug\'s unit', await units('form'), '0.8g × 5');
+await unit('form', '支'); check('follows 单位 as typed', await units('form'), '0.8支 × 5');
+await unit('form', ''); check('no unit', await units('form'), '0.8单位 × 5');
+await open('/drugs'); await ev(`document.getElementById('newdrug').showModal()`); check('新增药品: one line', await line('#newdrug'), 'dose,unit,counttrue'); await photo('new.png'); await unit('#newdrug', 'mg'); check('新增药品 too', await units('#newdrug'), '1mg');
+await ev(`document.querySelector('#newdrug form').reset()`); await sleep(50); check('and back when emptied', await units('#newdrug'), '1单位');
 }
 ws.close();
 process.exit(bad ? 1 : 0);

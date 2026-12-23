@@ -135,6 +135,6 @@ dialog::backdrop{background:#0006}
 #newdrug{width:min(44em,96vw)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1.2em 0}
 .grid2 input{width:100%;padding:.7em}
-.amounts{display:flex;align-items:center;gap:.4em;max-width:30em;margin:.4em 0}.amounts input{flex:1 1 0;width:0;min-width:0}.grid2 .amounts{margin:0;max-width:none}.optional .amounts,.optional [name=maker]{grid-column:1/-1}  /* [单位剂量]([单位]) × [默认单位数] */
+.amounts small{flex-basis:100%}.amounts{display:flex;flex-wrap:wrap;align-items:center;gap:.4em;max-width:30em;margin:.4em 0}.amounts input{flex:1 1 0;width:0;min-width:0}.grid2 .amounts{margin:0;max-width:none}.optional .amounts,.optional [name=maker]{grid-column:1/-1}  /* [单位剂量]([单位]) × [默认单位数] */
 .optional textarea{grid-column:1/-1;width:100%;padding:.7em}
 .optional input,.optional textarea{border-color:#e5e7eb;background:#fafafa}

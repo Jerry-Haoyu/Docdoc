@@ -4,23 +4,14 @@ from ..ui import SAVED, dose, esc, num, options, page
 from .rx import drug_row
 
 
-def unit_text(unit):  # the drug's unit in a label; follows what is typed in the form's 单位 box (showUnit() in app.js)
-    return f"<span class=u>{esc(unit or '单位')}</span>"
-
-
 def pack(unit, per, count):  # the amount a drug's price is for, e.g. 0.25g × 24; showUnit() in app.js writes the same while typing
     return f"{num(per or count or 1)}{esc(unit or '单位')}" + (f" × {num(count)}" if per and count else "")
-
-
-def amount_hint(unit=""):
-    u = unit_text(unit)
-    return f"<small>开处方时：单位剂量 × 单位数 = 总量，如 0.75{u} × 3 = 2.25{u}；两个数都可以在处方里修改（没有填单位剂量的按 1 计）。单价和成本是一份默认总量（单位剂量 × 默认单位数，如一盒）的价钱；处方开多开少，按比例计价</small>"
 
 
 def amounts(unit="", per=None, count=None):  # one line: [单位剂量]([单位]) × [默认单位数]; editDrug() in app.js has the same
     return f'''<div class=amounts><input name=dose oninput="showUnit(this)" type=number step=any min=0 value="{num(per) if per else ""}" placeholder="单位剂量" title="单位剂量，如 0.75；可不填">
         (<input name=unit oninput="showUnit(this)" value="{esc(unit)}" placeholder="单位" title="单位：g / mg / 粒 / 片 / 支">)
-        × <input name=count oninput="showUnit(this)" type=number step=any min=0 value="{num(count) if count else ""}" placeholder="默认单位数" title="默认单位数，如 3；可不填"></div>'''
+        × <input name=count oninput="showUnit(this)" type=number step=any min=0 value="{num(count) if count else ""}" placeholder="默认单位数" title="默认单位数，如 3；可不填"><small>阿奇霉素：0.5(g)*3</small></div>'''
 
 
 def new_drug_dialog():
@@ -34,7 +25,7 @@ def new_drug_dialog():
 <div class="grid2 optional"><input name=maker placeholder="厂商"><input name=price type=number step=any min=0 placeholder="单价：一份默认总量多少元">
   <input name=cost type=number step=any min=0 placeholder="成本：一份默认总量多少元">{amounts()}
   <textarea name=note rows=2 placeholder="说明"></textarea></div>
-<p>单价、成本：元 / <b class=pack>{pack('', None, None)}</b></p><p>{amount_hint()}</p>
+<p>单价、成本：元 / <b class=pack>{pack('', None, None)}</b></p>
 <datalist id=routes>{"".join(f"<option>{r}" for r in ROUTES)}</datalist>
 <button class=big>添加</button></form></dialog>'''
 
@@ -61,7 +52,6 @@ def drug_page(q):  # edit one drug
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
         <label>厂商 <input name=maker value="{esc(maker or "")}"></label>
         <p>单位剂量（单位）× 默认单位数</p>{amounts(unit, per_unit, count)}
-        <p>{amount_hint(unit)}</p>
         <label>单价（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=price type=number step=any min=0 value="{num(price)}"></label>
         <label>成本（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
         <label>说明<br><textarea name=note rows=4 cols=50>{esc(note or "")}</textarea></label>

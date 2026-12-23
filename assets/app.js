@@ -194,9 +194,8 @@ function editDrug(name) {
   dialog.innerHTML = `<div class=head><h3></h3><small class=saved>关闭时自动保存</small><button type=button class=x>⊗</button></div>
     <p>单位剂量（单位）× 默认单位数</p>
     <div class=amounts><input name=dose type=number step=any min=0 placeholder="单位剂量" title="单位剂量，如 0.75">
-      (<input name=unit placeholder="单位" title="单位：g / mg / 粒 / 片 / 支">) × <input name=count type=number step=any min=0 placeholder="默认单位数" title="默认单位数，如 3"></div>
-    <label>单价（元 / <b class=pack></b>） <input class=qty name=price type=number step=any min=0></label>
-    <p><small>开处方时：单位剂量 × 单位数 = 总量；两个数都可以在处方里修改</small></p>`;
+      (<input name=unit placeholder="单位" title="单位：g / mg / 粒 / 片 / 支">) × <input name=count type=number step=any min=0 placeholder="默认单位数" title="默认单位数，如 3"><small>阿奇霉素：0.5(g)*3</small></div>
+    <label>单价（元 / <b class=pack></b>） <input class=qty name=price type=number step=any min=0></label>`;
   dialog.querySelector('h3').textContent = '修改药品：' + d.name;
   const f = name => dialog.querySelector(`[name=${name}]`);
   f('unit').value = d.unit; f('dose').value = d.per; f('count').value = d.count; f('price').value = d.price;
@@ -263,11 +262,10 @@ function addHistory(k) {  // ＋ 其他病史, type chosen: its box, ready to ty
   form.hidden = false;
   form.elements.text.focus();
 }
-// Drug forms: the labels and the example follow the 单位 box, and .pack (what the price is for: 0.25g × 24) also 单位剂量 and 默认单位数
+// Drug forms: .pack, what the price is for (0.25g × 24), follows the boxes 单位剂量, 单位 and 默认单位数
 function showUnit(input) {
   const box = input.form || input.closest('dialog'), get = k => box.querySelector(`[name=${k}]`).value.trim();
   const unit = get('unit') || '单位', per = +get('dose'), count = +get('count');
-  for (const u of box.querySelectorAll('.u')) u.textContent = unit;
   for (const p of box.querySelectorAll('.pack')) p.textContent = (per || count || 1) + unit + (per && count ? ' × ' + count : '');
 }
 // Autosave: every form that edits something saved has data-autosave. What is in it (fields()) is compared with what was last
