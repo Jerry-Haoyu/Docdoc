@@ -276,6 +276,25 @@ html = photo.photos({"v": "1"})
 assert f'name=id value={pic}>' in html and "删除后无法恢复" in html
 assert photo.delete_photo({"id": str(pic)}) == "/photos?v=1"
 assert db.execute("SELECT COUNT(*) FROM photo").fetchone() == (0,) and "暂无图片" in photo.photos({"v": "1"})
+# 使用上次相同处方: the latest 病史 with a 处方, in 新增病史 only
+import html as h, json
+from emr.pages.patient import last_rx
+with db:
+    db.execute("INSERT INTO patient(id, name) VALUES(70, '同方')")
+    db.executemany("INSERT INTO drug(id, name, unit, route, dose, deleted) VALUES(?,?,?,?,?,0)", [(71, "甲<", "g", 1, 0.75), (72, "乙", "mg", 1, None), (73, "丙", "mg", 1, None), (74, "丁", "粒", 0, None)])
+    db.execute("INSERT INTO combo(id, name, price) VALUES(70, '套', 100)"); db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(70, 74, 6)")
+filled = lambda: json.loads(h.unescape(re.search('data-fill="([^"]*)" onclick="sameRx', last_rx(70))[1]))
+assert last_rx(70) == "" and "sameRx(this)" not in patient_page({"id": "70"})
+lv = int(save_visit({"id": "70", "t71": "on", "n71": "4", "d71": "0.5", "f71": "1", "m71": "250", "t72": "on", "n72": "5", "b72": "71", "t73": "on", "n73": "1", "b73": "71", "t74": "on", "n74": "6", "c70": "on"}).split("v=")[1])
+save_visit({"id": "70", "note3": "没有处方"})  # newer, nothing prescribed: skipped
+assert filled() == [[[71, 4, 0.5, None, 1, 250], [74, 6, 1, None, None, None], [72, 5, 1, 71, 1, 250], [73, 1, 1, 71, 1, 250]], [70]]
+assert "甲&lt;、丁、乙、丙、套" in last_rx(70) and "class=warn" not in last_rx(70)
+assert patient_page({"id": "70", "v": str(lv), "edit": "1"}).count("sameRx(this)") == 1
+pay({"v": str(lv), "method": "0"})
+db.execute("UPDATE drug SET deleted = 1 WHERE id IN (71, 74)"); db.execute("UPDATE drug SET unit = 'g' WHERE id = 73")
+assert filled() == [[[72, 5, 1, None, 1, 250], [73, "", 1, 72, 1, 250]], []]  # bottle and fluid live on; 1 mg does not become 1 g
+assert "已删除，不会填入：甲&lt;、丁、套。单位已改，请核对用量：丙。" in last_rx(70)
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (lv,)); assert last_rx(70) == ""
 # deleting a patient hides them, records kept
 before = db.execute("SELECT COUNT(*) FROM visit WHERE patient_id = 1").fetchone()
 delete_patient({"id": "1"})

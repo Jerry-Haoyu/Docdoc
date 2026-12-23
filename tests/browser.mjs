@@ -65,6 +65,13 @@ check('saved together', await ev(`document.querySelector('.card table').innerTex
   '项目 剂量 溶媒 溶媒量 金额 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥1.00 ↳ 地塞米松 5g ↑ 同瓶 ¥1.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
 await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(500); await open('/nurse');
 check('nurse sees the bottle', await ev(`document.querySelector('.wait p').innerText`), '头孢 0.75g × 3 = 2.25g + 地塞米松 5g + 维生素C 1g + 5%葡萄糖 250ml\n利巴韦林 1g');
+// 使用上次相同处方: what was just prescribed, in a new 病史
+await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click()`); await ev(`${row(4)}.hidden = false; ${row(4)}.querySelector('.tick').click(); join(${row(4)}, ${row(4)}.parentNode.querySelector('[data-id="1"]'))`);
+for (const _ of [1, 2]) await ev(`document.querySelector('[onclick^=sameRx]').click()`);  // twice: no difference
+check('last 处方 filled in, bottle and fluid too', await ev(`[...document.querySelectorAll('#newiv tr:has(.tick:checked)')].map(r => r.dataset.id + (r.dataset.bottle || '') + r.querySelector('output').textContent + r.hidden).sort().join()`), '12.25false,215false,311false,41false');
+if (process.env.SHOT5) (await import('fs')).writeFileSync(process.env.SHOT5, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64'));
+await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
+check('and saved the same', await ev(`document.querySelector('.card table').innerText.replace(/\\s+/g,' ')`), '项目 剂量 溶媒 溶媒量 金额 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥1.00 ↳ 地塞米松 5g ↑ 同瓶 ¥1.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00 利巴韦林 1g 默认 默认 ¥1.00');
 // 联合用药: dragged together there, together when the combo is ticked in a 病史
 await open('/combos');
 await ev(`document.getElementById('newcombo').showModal()`);
@@ -146,6 +153,13 @@ check('Esc saves the rest, still one', [await visits(), await at()], ['二', '/p
 await ev(`document.querySelector('.box > a').click()`); await sleep(900); check('a click opens it for editing', await isOpen('edit'), true);
 await write('#edit [name=note3]', '三'); await ev(`document.querySelector('#edit .x').click()`); await sleep(900);
 check('✕ saves', [await visits(), await at()], ['三', '/p?id=1&v=1']);
+const enter = async (o = {}) => { for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined, ...o}); };
+await open('/p?id=1&v=1&edit=1'); await ev(`(b => { b.focus(); b.select(); })(document.querySelector('#edit [name=note3]'))`); await cmd('Input.insertText', {text: '五'});
+await enter({modifiers: 8}); check('Shift+Enter: a new line', [await isOpen('edit'), await ev(`document.querySelector('#edit [name=note3]').value`)], [true, '五\n']);
+await ev(`for (const o of [{isComposing: true}, {keyCode: 229}, {repeat: true}]) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, ...o}))`); await sleep(300);
+check('Enter picking a Chinese word, or held down: stays open', await isOpen('edit'), true);
+await enter(); await sleep(900); check('Enter saves and closes', [await visits(), await at()], ['五', '/p?id=1&v=1']);
+await ev(`document.querySelector('.newbtn').click()`); await enter(); await sleep(500); check('Enter in an untouched new one: closed, nothing made', [await isOpen('new'), await visits()], [false, '五']);
 await open('/p?id=1&v=1&edit=1'); await write('#edit [name=note3]', '四'); await open('/drugs'); check('another page opened: saved', await visits(), '四');
 await open('/p?id=1&v=1&edit=1'); await ev(`window.confirm = () => (window.asked = (window.asked || 0) + 1, false); ${row(3)}.hidden = false; ${row(3)}.querySelector('.tick').click()`);
 await esc(); check('ticked without an amount: asks, stays open', [await ev('window.asked'), await isOpen('edit'), await said('#edit')], [1, true, '还没保存：有内容没填好']);

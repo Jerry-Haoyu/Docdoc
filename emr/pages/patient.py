@@ -1,6 +1,6 @@
 """Patient page: header (修改信息, 删除病人), 病史 timeline (✕ deletes one) + 基础疾病 + 药物过敏, the 新增病史 / 修改病史 dialog,
 and the open 病史 with checkout."""
-import re
+import json, re
 from datetime import date
 
 from . import photo
@@ -8,7 +8,7 @@ from . import photo
 from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, RX_LINE, SITES, STATES, UNIT_PRICE, VITALS, change, db, one, setting, state
 from ..ui import BODY, SAVED, age, dose, esc, map_box, num, options, page, tag
 from .drug import new_drug_dialog
-from .rx import amount, drug_pickers, picker, row, ticked_drugs
+from .rx import amount, drug_pickers, picker, row, split, ticked_drugs
 
 
 def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address)
@@ -193,6 +193,38 @@ def visit_card(vid):
         <h3>图片</h3><iframe class=photos src="/photos?v={vid}"></iframe></div>'''
 
 
+def last_rx(pid):
+    """使用上次相同处方, at the top of 新增病史: fills in the drugs and 联合用药 of the patient's latest 病史 that has any (sameRx() in
+    app.js), to be changed or saved like anything ticked by hand; prices are today's. Surgeries are not repeated. "" if there is none."""
+    last = db.execute("""SELECT id, created, paid FROM visit WHERE patient_id=? AND NOT deleted AND (EXISTS (SELECT 1 FROM rx WHERE visit_id = visit.id)
+        OR EXISTS (SELECT 1 FROM visit_combo WHERE visit_id = visit.id)) ORDER BY created DESC, id DESC""", (pid,)).fetchone()
+    if not last:
+        return ""
+    vid, created, paid = last
+    drugs, names, gone, changed, first = [], [], [], [], {}  # first: bottle -> its first drug still there, as in drug_pickers
+    for i, n, deleted, unit, was, per, qty, used, fl, ml, b in db.execute("""SELECT d.id, d.name, d.deleted, d.unit, COALESCE(rx.unit, d.unit), d.dose,
+            rx.qty, rx.dose, rx.fluid, rx.fluid_ml, rx.bottle FROM rx JOIN drug d ON d.id = rx.drug_id WHERE visit_id=? ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)):
+        if deleted:
+            gone.append(n)
+            continue
+        names.append(n)
+        count, each = (round(qty / used, 6), used) if used else split(qty, per)
+        if paid and was != unit:  # 3 (g) then is not 3 (mg) now: the drug's own amount instead
+            changed.append(n)
+            count, each = "", per or 1
+        head = first.setdefault(b or i, i)
+        drugs.append([i, count, each, head if head != i else None, fl, ml])
+    combos = []
+    for c, n, there in db.execute("""SELECT combo_id, name, EXISTS (SELECT 1 FROM combo_drug cd JOIN drug d ON d.id = cd.drug_id
+            WHERE cd.combo_id = vc.combo_id AND NOT d.deleted) FROM visit_combo vc WHERE visit_id=? ORDER BY name""", (vid,)):
+        (names if there else gone).append(n)
+        if there:
+            combos.append(c)
+    warn = (f"已删除，不会填入：{'、'.join(gone)}。" if gone else "") + (f"单位已改，请核对用量：{'、'.join(changed)}。" if changed else "")
+    return f'''<p><button type=button data-fill="{esc(json.dumps([drugs, combos]))}" onclick="sameRx(this)">使用上次相同处方</button>
+        <small>{created[:10]}：{esc("、".join(names))}</small>{f" <small class=warn>{esc(warn)}</small>" if warn else ""}</p>'''
+
+
 def visit_dialog(pid, name, v=None):
     """新增病史 (v None) or 修改病史 (v = a row of patient_page's visits query).
     Ticked drugs and surgeries are the 处方 (see rx.py); the rest stay hidden until searched for."""
@@ -211,10 +243,9 @@ def visit_dialog(pid, name, v=None):
     # autosave (app.js): a prescription the nurse can already see is saved only when the dialog is closed, never half typed
     mode = "new" if not v else "close" if sent and not paid else "on"
     note_saved = "<small class=saved>护士已收到：关闭时才保存</small>" if mode == "close" else SAVED
-    # Enter would submit half-filled; only the textarea (new line) and Chinese input (picks a character) may use it
-    return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}" onkeydown="return event.key != 'Enter' || event.isComposing || event.target.tagName == 'TEXTAREA'">
+    return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}" onkeydown="enterCloses(event)">
 <input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
-<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"}</h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
+<div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"} <small>Enter 保存并关闭，Shift+Enter 换行</small></h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>{"" if v else last_rx(pid)}
 <div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>

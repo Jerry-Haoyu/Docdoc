@@ -324,6 +324,12 @@ async function done(form, force) {
     else form.leaving = false;
   } else location = form.dataset.back + (form.made ? '&v=' + form.made : '');
 }
+function enterCloses(e) {  // 病史 dialog: Enter anywhere saves and closes, like Esc; Shift+Enter = a new line in a text box
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;  // Chinese input: Enter picks the word (229: Safari)
+  if (e.target.matches('textarea') && e.shiftKey || e.target.type === 'submit') return;
+  e.preventDefault();
+  if (!e.repeat) done(e.currentTarget);  // repeat: still held down from opening the dialog
+}
 document.addEventListener('DOMContentLoaded', () => {
   for (const form of autosaved()) {
     form.saved = fields(form).toString();
@@ -455,24 +461,40 @@ function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位
   }
   if (per) row.querySelector('output').textContent = n.value && per.value ? +(n.value * per.value).toFixed(6) : '—';
 }
-function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers
-  const form = box.form;
-  const drugs = JSON.parse(box.dataset.fill), rowOf = id => form.elements['t' + id]?.closest('tr');
-  let below = box.closest('tr');  // drugs in the same picker go right under the combo, in order
-  for (const [id, n, per] of drugs) {
+function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers,
+  // those in the same picker right under the combo, in order
+  fill(box.form, JSON.parse(box.dataset.fill), box.checked, box.closest('tr'));
+}
+function sameRx(button) {  // 使用上次相同处方 (patient.last_rx): added to what is ticked already; a drug that is gets the last amounts
+  const form = button.form, [drugs, combos] = JSON.parse(button.dataset.fill);
+  for (const id of combos) {  // only ticked: its drugs are among the others, as they were prescribed
+    const box = form.elements['c' + id];
+    if (box) { box.checked = true; box.closest('tr').hidden = false; }
+  }
+  fill(form, drugs, true);
+  button.textContent = '✓ 已填入上次处方';
+  button.className = 'green';
+}
+function fill(form, drugs, on, below) {  // (un)tick drugs [id, 单位数, 单位剂量, 同瓶 with, fluid, ml]; fluid and ml only from sameRx
+  const rowOf = id => form.elements['t' + id]?.closest('tr');
+  for (const [id, n, per, , ...fluid] of drugs) {
     const t = form.elements['t' + id];
     if (!t) continue;
-    t.checked = box.checked;
-    if (box.checked) {
+    if (fluid.length) {
+      leave(t.closest('tr'));  // its bottle and fluid are set anew
+      ['f', 'm'].forEach((k, i) => { const el = form.elements[k + id]; if (el) el.value = fluid[i] ?? ''; });
+    }
+    t.checked = on;
+    if (on) {
       form.elements['n' + id].value = n;
       form.elements['d' + id].value = per;
       const row = t.closest('tr');
       row.hidden = false;
-      if (row.parentNode === below.parentNode) { below.after(row); below = row; }
+      if (row.parentNode === below?.parentNode) { below.after(row); below = row; }
     }
     tick(t);
   }
-  for (const [id, , , bottle] of box.checked ? drugs : []) {  // 同瓶, as saved in the combo
+  for (const [id, , , bottle] of on ? drugs : []) {  // 同瓶, as saved
     const row = rowOf(id);
     let head = bottle && rowOf(bottle);
     if (head?.dataset.bottle) head = rowOf(head.dataset.bottle);  // that one is in another's bottle already: all in there
