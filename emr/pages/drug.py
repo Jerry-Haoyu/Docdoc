@@ -1,11 +1,12 @@
 """Drugs: the 新增药品 dialog (opened from the portal, /drugs and the 病史 dialog), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, change, db, one
-from ..ui import NO_ENTER, SAVED, dose, esc, num, options, page
+from ..ui import NO_ENTER, SAVED_LEAVING, dose, esc, measured, num, options, page
 from .rx import drug_row
 
 
 def pack(unit, per, count):  # the amount a drug's price is for, e.g. 0.25g × 24; showUnit() in app.js writes the same while typing
-    return f"{num(per or count or 1)}{esc(unit or '单位')}" + (f" × {num(count)}" if per and count else "")
+    _, per, unit = measured(unit or "单位", per)
+    return f"{num(per or count or 1)}{esc(unit)}" + (f" × {num(count)}" if per and count else "")
 
 
 def amounts(unit="", per=None, count=None):  # one line: [单位剂量]([单位]) × [默认单位数]; editDrug() in app.js has the same
@@ -35,18 +36,18 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
     for i, n, m, u, route, price, per, count in db.execute(
             "SELECT id, name, maker, unit, route, price, dose, count FROM drug WHERE NOT deleted ORDER BY name"):
         rows[route] += (f'<tr><td><a class=row href="/drug?id={i}">{esc(n)}</a><td>{esc(m or "")}<td>¥{price:.2f} / {pack(u, per, count)}'
-                        f'<td><small>{f"单位剂量 {num(per)}{esc(u)}" if per else ""}</small>'
+                        f'<td><small>{f"单位剂量 {pack(u, per, None)}" if per else ""}</small>'
                         f'<td><small>{"默认 " + dose(count * (per or 1), u, per) if count else ""}</small>')
     cards = "".join(f'<div class=card><h3>{r} <small>{rows[k].count("<tr>")} 种</small></h3>'
                     f'<table>{rows[k] or "<tr><td><small>暂无</small>"}</table></div>' for k, r in enumerate(ROUTES))
-    return page(f'''<a href="/">← 首页</a><div class=head><h2>💊 药品</h2>
+    return page(f'''<a class=back href="/">← 首页</a><div class=head><h2>💊 药品</h2>
         <button onclick="document.getElementById('newdrug').showModal()">+ 新增药品</button></div>{cards}{new_drug_dialog()}''')
 
 
 def drug_page(q):  # edit one drug
     did, name, maker, unit, route, price, cost, note, per_unit, count = one(
         "SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),))
-    return page(f'''<a class=back href="/">← 首页</a><form class=card method=post action=/drug data-autosave=on data-back="/">{NO_ENTER}<h2>编辑药品 {SAVED}</h2>
+    return page(f'''<a class=back href="/">← 首页</a><form class=card method=post action=/drug data-autosave=close data-back="/" autocomplete=off>{NO_ENTER}<h2>编辑药品 {SAVED_LEAVING}</h2>
         <input type=hidden name=id value={did}>
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
@@ -55,14 +56,15 @@ def drug_page(q):  # edit one drug
         <label>单价（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=price type=number step=any min=0 value="{num(price)}"></label>
         <label>成本（元 / <span class=pack>{pack(unit, per_unit, count)}</span>） <input name=cost type=number step=any min=0 value="{num(cost) if cost is not None else ""}"></label>
         <label>说明<br><textarea name=note rows=4 cols=50>{esc(note or "")}</textarea></label>
+        <button>保存</button> <button class=green name=new value=1 formaction=/drug onclick="return saveNew(this)">另存为新药品</button>
         <button class=red formaction=/drug/delete formnovalidate
         onclick="return confirm('确定删除该药品？')">删除药品</button></form>''')
 
 
 def drug_row_page(q):  # GET /drug/row?id=: a drug just added from a picker, as a ticked row for it (createDrug in app.js)
-    i, name, maker, unit, route, per, count, price = one("SELECT id, name, maker, unit, route, dose, count, price FROM drug WHERE id=?", (int(q["id"]),))
+    i, name, maker, unit, route, per, count, price, cost, note = one("SELECT id, name, maker, unit, route, dose, count, price, cost, note FROM drug WHERE id=?", (int(q["id"]),))
     ticked = (count * (per or 1) if count else None, None, None, None, per if count else None)  # at the 默认单位数, if it has one
-    return drug_row(i, name, maker, unit, route, ticked, per, count, price)
+    return drug_row(i, name, maker, unit, route, ticked, per, count, price, cost=cost, note=note)
 
 
 def defaults(f):  # a form's 单位 / 单位剂量 / 默认单位数 -> (unit, dose, count), checked; a number left empty = None
@@ -86,12 +88,12 @@ def save_defaults(f):  # POST /drug/defaults: double-click on a drug in a 病史
     return f"/drug/row?id={did}"
 
 
-def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), or a picker (with row: answers with the row)
+def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with id), a picker (with row: answers with the row), or 另存为新药品 (new: the one with this id stays as it was)
     route = ROUTES.index(f["route"])  # ValueError unless it is one of ROUTES
     price, cost = money(f, "price") or 0, money(f, "cost")
     vals = (f["name"], f.get("maker"), route, price, cost, f.get("note"), *defaults(f))
     with db:
-        if "id" in f:
+        if "id" in f and "new" not in f:
             change("UPDATE drug SET name=?, maker=?, route=?, price=?, cost=?, note=?, unit=?, dose=?, count=? WHERE id=?", (*vals, int(f["id"])))
         else:
             # identical in every field: that drug, not a second one (添加 pressed again because the first answer was lost)
@@ -101,7 +103,7 @@ def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with
                 "INSERT INTO drug(name, maker, route, price, cost, note, unit, dose, count) VALUES(?,?,?,?,?,?,?,?,?)", vals).lastrowid
             if "row" in f:
                 return f"/drug/row?id={did}"
-    return "/"
+    return "/drugs" if "new" in f else "/"
 
 
 def delete_drug(f):  # POST /drug/delete: hidden, not removed, so old prescriptions and the ML matrix keep it

@@ -61,7 +61,7 @@ assert f'name=d{cef} type=number step=any min=0 placeholder="单位剂量" value
 assert save_defaults({"id": str(cef), "unit": "g", "dose": "0.75", "count": "3", "price": "18"}) == f"/drug/row?id={cef}"
 assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 18)
 row = drug_row_page({"id": str(cef)})  # ticked at the 默认单位数: 0.75g × 3 = 2.25g
-assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and " = <output>2.25</output>g" in row and row.index("name=d") < row.index("name=n")
+assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and " = <output data-times=1>2.25</output>g" in row and row.index("name=d") < row.index("name=n")
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})  # × the drug's 单位剂量
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
 assert "<td>0.75g × 4 = 3g<td>" in card4() and "现金结账 ¥24.00" in card4()  # ¥18 for 0.75g × 3, so 4 of them ¥24
@@ -130,11 +130,12 @@ save_visit({"id": "1", "v": str(bv), "t1": "on", "n1": "2", "b1": "31", "t31": "
 assert sorted(db.execute("SELECT drug_id, bottle FROM rx WHERE visit_id=?", (bv,)).fetchall()) in ([(1, 31), (31, None)], [(1, None), (31, 1)])
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (bv,))  # out of the way of the checks below
 # vital signs: empty = 未测量; out of range or half a blood pressure refused
-from emr.pages.patient import patient_page, vitals_text
+from emr.pages.patient import patient_page, vitals_cards
 vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
 assert db.execute("SELECT temp, pulse, spo2, glucose, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (38.5, 96, None, 7.8, 130, 85)
-assert vitals_text(vid) == ("体温 <b>38.5°C</b> · 血氧饱和度 <small>未测量</small> · 脉搏 <b>96次/分</b> · 血糖 <b>7.8mmol/L</b> · "
-                            "血压 <b>130/85mmHg</b>")
+shown = lambda i, **k: re.findall(r"<p>(.*?)</p>", vitals_cards(i, **k))
+assert shown(vid) == ["体温 <b>38.5°C</b>", "血氧饱和度 <small>未测量</small>", "脉搏 <b>96次/分</b>", "血糖 <b>7.8mmol/L</b>", "收缩压 <b>130mmHg</b>", "舒张压 <b>85mmHg</b>"]
+assert vitals_cards(vid).count("<svg") == vitals_cards(vid, edit=True).count("<svg") == 4 and "<input" not in vitals_cards(vid) and shown(vid, edit=True) == []
 save_visit({"id": "1", "v": str(vid), "spo2": "97"})  # edit: the others now 未测量
 assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (None, None, 97, None, None)
 assert 'name=spo2 type=number step=1 min=50 max=100 placeholder="未测量" value="97"' in patient_page({"id": "1", "v": str(vid), "edit": "1"})
@@ -177,7 +178,7 @@ save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "n2": "6"})
 assert "结账 ¥16.00" in card() and "含于联合用药" not in card()
 # 新病人 from the home page's search: the typed name is filled in
 from emr.pages.patient import patient_form
-assert '<input name=name required value="张伟">' in patient_page({"name": "张伟"}) and '<input name=name required value="">' in patient_page({})
+assert '<input name=name required value="张伟">' in patient_page({"name": "张伟"}) and '<input name=name required autofocus value="">' in patient_page({})
 # the 病史's four text boxes
 from emr.pages.patient import save_history
 html = patient_page({"id": "1"})
@@ -235,6 +236,7 @@ edit_diseases({"id": "1", "c": "20"})
 edit_diseases({"id": "1", "c": "10"})  # a surgery is not a 基础疾病 or allergy: ignored
 html = patient_page({"id": "1"})
 assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("青霉素") and "<li>青霉素" in html and "<li>清创缝合" not in html
+assert "<b>⚠️ 药物过敏：" in html and "⚠️ 基础疾病" not in html
 assert '<button name=c value=21>高血压' in html.split("药物过敏：")[0]  # 高血压 offered under 基础疾病 only
 # 未填写 (never asked) / 无 (asked: none); adding an entry ends 无
 html = patient_page({"id": "1"}).split("基础疾病：")[1]
@@ -307,7 +309,7 @@ pv = int(save_visit({"id": "80", "rx": "1", "t81": "on", "n81": "3"}).split("v="
 pay({"v": str(pv), "method": "0"})
 db.execute("UPDATE drug SET price = 500, unit = 'mg' WHERE id = 81")
 edit = patient_page({"id": "80", "v": str(pv), "edit": "1"}).split("<dialog id=edit>")[1]
-assert "已结账：关闭时才保存" in edit and "= <output>3</output>g</span>" in edit and "<output>—</output>粒" in edit
+assert "已结账：关闭时才保存" in edit and "= <output data-times=1>3</output>g</span>" in edit and "<output data-times=1>—</output>粒" in edit
 same = {"id": "80", "v": str(pv), "rx": "1", "t81": "on", "n81": "3"}
 save_visit(same); assert "已结账（现金）¥30.00" in visit_card(pv) and "修改后" not in visit_card(pv)
 save_visit({**same, "n81": "4", "t82": "on", "n82": "5"})
@@ -367,4 +369,34 @@ from emr.pages.patient import preview
 assert preview("主诉：咳嗽3天伴发热\n\n体格检查：咽红，双肺呼吸音清\n\n诊断：上感\n支气管炎") == "上感 支气管炎"
 assert preview("主诉：咳嗽\n诊断：上感\n体格检查：咽红") == "上感"  # the old order
 assert preview("主诉：咳嗽\n\n体格检查：\n\n诊断：") == "主诉：咳嗽 体格检查： 诊断：" and preview("随便写的") == "随便写的" and preview("") == ""
+# a 处方 keeps the order of the form; fluids no longer offered stay readable, and selected where they were chosen
+from emr.db import FLUIDS
+from emr.pages.nurse import iv_lines
+with db:
+    db.execute("INSERT INTO drug(id, name, unit, route, price) VALUES(90, '甲', 'g', 1, 1), (91, '乙', 'g', 1, 1), (92, '丙', 'g', 1, 1)")
+    db.execute("INSERT INTO patient(id, name) VALUES(90, '序')")
+v90 = int(save_visit({"id": "90", "t92": "on", "n92": "1", "f92": "2", "t90": "on", "n90": "1", "b90": "92", "t91": "on", "n91": "1", "f91": "4"}).split("v=")[1])
+assert iv_lines(v90) == "丙 1g + 甲 1g + 10%葡萄糖<br>乙 1g + 5%葡萄糖氯化钠"
+card = visit_card(v90); assert card.index("丙") < card.index("甲") < card.index("乙")
+assert FLUIDS[:4] == ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠"]  # stored by number: never renumbered
+from emr.pages.rx import drug_row
+assert "<option value=\"2\" hidden selected>" in drug_row(90, "甲", "", "g", 1, (1, 2, None, None, None)) and "<option value=\"3\" hidden>" in drug_row(90, "甲", "", "g", 1, None)
+# the IV as bottles: swapped whole, 口服 stays where it is; the nurse sees the new order
+from emr.pages.patient import swap_bottles
+v91 = int(save_visit({"id": "90", "t92": "on", "n92": "1", "f92": "1", "m92": "250", "t90": "on", "n90": "1", "b90": "92", "t2": "on", "n2": "6", "t91": "on", "n91": "1"}).split("v=")[1])
+cards = lambda: [(int(i), re.findall(r"<text[^>]*>([^<]*)", c), re.findall(r"<li>([^<]+)", c)) for i, c in re.findall(r"<div class=ivcard data-id=(\d+)(.*?)</div>", visit_card(v91), re.S)]
+first, second = (92, ["5%葡萄糖", "250ml"], ["丙", "甲"]), (91, ["默认", ""], ["乙"])
+assert cards() == [first, second]
+total = lambda: db.execute("SELECT COUNT(*), SUM(qty), MIN(id) > 0 FROM rx").fetchone()
+before = total()
+assert swap_bottles({"v": str(v91), "a": "92", "b": "91"}) == f"/p?id=90&v={v91}" and cards() == [second, first] and total() == before
+assert iv_lines(v91) == "乙 1g<br>丙 1g + 甲 1g + 5%葡萄糖 250ml" and "<svg" not in iv_lines(v91)
+assert [d for d, in db.execute("SELECT drug_id FROM rx WHERE visit_id=? ORDER BY id", (v91,))] == [91, 92, 2, 90]
+for a, b in (("90", "91"), ("2", "91"), ("999", "91")):  # in another's bottle / not an IV / not there
+    try:
+        swap_bottles({"v": str(v91), "a": a, "b": b})
+        raise AssertionError((a, b))
+    except ValueError:
+        pass
+assert cards() == [second, first]
 print("ok")

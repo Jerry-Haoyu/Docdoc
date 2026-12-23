@@ -44,7 +44,7 @@ def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
     cards = "".join(f'''<div class=card><div class=head><span><b>{esc(name)}</b> <small>{done[5:16]} 开始输液</small></span>
         {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><p>{iv_lines(vid)}</p></div>'''
                     for vid, name, done, paid in rows)
-    return page(f'''<body class=nurse><div class=head><h2>历史</h2><a href=/nurse><button class=gray>← 返回</button></a></div>
+    return page(f'''<body class=nurse><div class=head><h2>历史</h2><a class=back href=/nurse><button class=gray>← 返回</button></a></div>
         <form method=post action=/iv/undo>{cards or "<div class=card>还没有记录</div>"}</form>''', title="护士站")
 
 

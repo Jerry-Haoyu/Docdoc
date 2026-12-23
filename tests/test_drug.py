@@ -124,4 +124,39 @@ assert save_drug({"name": "全", "route": "外用", "maker": "另一厂", "row":
 from emr.pages.combo import combo_page
 assert combos_page({}).count("<dialog id=newdrug>") == 1  # the 联合用药 pickers open it too
 assert combo() == [] and db.execute("SELECT COUNT(*) FROM combo").fetchone() == (0,)
+# a unit that is an amount itself: 160万 × 4 is 640万, never 4160万
+from emr.pages.combo import combo_page
+from emr.pages.drug import pack, save_drug
+from emr.pages.rx import drug_row
+from emr.ui import dose, num
+for unit in ("160万", "（160万）", "(160万)"):
+    assert dose(4, unit, 1) == dose(4, unit) == "160万 × 4 = 640万" and dose(2, unit, 0.5) == "80万 × 4 = 320万" and pack(unit, 1, 4) == pack(unit, None, 4) == "160万 × 4"
+    picker = drug_row(1, "青霉素钠", "", unit, 1, (4, None, None, None, 1))
+    assert "<output data-times=160>640</output>万" in picker and ">（160万） × " in picker
+assert dose(2.25, "g", 0.75) == "0.75g × 3 = 2.25g" and dose(12, "粒") == "12粒" and dose(2, "10ml:0.5g") == "2（10ml:0.5g）" and dose(2, None) == "2" and pack("", None, None) == "1单位"
+assert num(1600000) == "1600000" and num(0.1 + 0.2) == "0.3"
+# 另存为新: a new one, and the old one stays as it was
+names = lambda t: [n for n, in db.execute(f"SELECT name FROM {t} ORDER BY id")]
+save_drug({"name": "原药", "route": "口服", "price": "3"})
+old = db.execute("SELECT * FROM drug WHERE name = '原药'").fetchone()
+assert save_drug({"id": str(old[0]), "new": "1", "name": "新药", "route": "口服", "price": "4"}) == "/drugs"
+assert db.execute("SELECT * FROM drug WHERE id=?", (old[0],)).fetchone() == old and names("drug")[-1] == "新药"
+save_combo({"name": "组1", "t2": "on", "n2": "6"})
+cid = db.execute("SELECT id FROM combo WHERE name = '组1'").fetchone()[0]
+of = lambda n: db.execute("SELECT drug_id, qty FROM combo_drug JOIN combo ON combo.id = combo_id WHERE name=?", (n,)).fetchall()
+with db: db.execute("INSERT INTO visit(id, patient_id) VALUES(901, 1)")
+assert save_combo({"id": str(cid), "new": "1", "name": "组2", "t2": "on", "n2": "9", "p": "1", "v": "901", "edit": "1"}) == "/p?id=1&v=901&edit=1"  # back to the 病史 it came from
+assert of("组1") == [(2, 6)] and of("组2") == [(2, 9)]
+from emr.pages.combo import delete_combo
+with db: last = db.execute("SELECT MAX(id) FROM combo").fetchone()[0]; db.execute("INSERT INTO visit(id, patient_id) SELECT 900, MIN(id) FROM patient"); db.execute("INSERT INTO visit_combo SELECT 900, id, name, 0 FROM combo WHERE id=?", (last,))
+delete_combo({"id": str(last)}); save_combo({"name": "组3", "t2": "on", "n2": "1"})
+assert db.execute("SELECT id FROM combo WHERE name = '组3'").fetchone()[0] == last + 1  # the id a 病史 still has is not given again
+assert 'data-back="/p?id=1&amp;v=901"' in combo_page({"id": str(cid), "p": "1", "v": "901"}) and 'data-back="/combos"' in combo_page({"id": str(cid)})
+assert 'data-back="/combos"' in combo_page({"id": str(cid), "p": "1", "v": "999"})  # that 病史 is gone
+before = names("combo")
+try:
+    save_combo({"name": "坏", "t2": "on", "n2": "1", "p": "1", "v": "x"})
+    raise AssertionError("bad v")
+except ValueError:
+    assert names("combo") == before  # refused, and nothing saved
 print("ok")

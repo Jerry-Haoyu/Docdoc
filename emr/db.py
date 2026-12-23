@@ -14,7 +14,8 @@ SITES = [("呼吸系统", "#ef4444"), ("消化系统", "#f59e0b"), ("内分泌",
 CAUSES = [("感染性", "#2563eb"), ("损伤与中毒", "#92400e"), ("肿瘤", "#111827"), ("免疫", "#65a30d"), ("其他", "#d1d5db")]
 CAUSE_ICONS = {"感染性": "🦠", "损伤与中毒": "🩹", "肿瘤": "🧬", "免疫": "🛡️", "其他": "❓"}  # pictures in the 病史 dialog
 ROUTES = ["口服", "静脉注射", "外用"]  # drug.route = index here
-FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠"]  # rx.fluid = index here
+FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠", "5%葡萄糖氯化钠"]  # rx.fluid = index here: only add at the end
+OLD_FLUIDS = {2, 3}  # no longer offered; a 处方 or 联合用药 that has one keeps it
 HISTORY = ["药物史", "过往病史", "家族史", "手术史"]  # a patient's 其他病史: patient_history.kind
 FLUID_ML = [100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here

@@ -84,6 +84,26 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
     scripts/          seed.py (dummy data), make_app.sh (the Mac app)
     tests/
 
+## Using the keyboard
+
+- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds); with the cursor in no box it goes
+  back one page. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
+- **编辑药品** and **编辑联合用药** save when you leave them. **另存为新…** makes a new one instead and leaves the old one as it was:
+  open 炎1, change it, name it 炎2.
+
+## Contributions
+
+[Claude Code](https://claude.com/claude-code) (Claude Opus 5.6, by Anthropic) wrote the code and tests for these, to the clinic's requests:
+
+- the calendar for a 病史's date
+- 设置: 基础疾病 as a tree, each class with its diseases
+- prescriptions: drugs in the doctor's own order (▲ ▼), and the IV as bottle cards to drag
+- the measuring devices' pictures and readings in the 病史
+- 药物过敏 in a red box with a warning sign
+- working by keyboard: Enter from box to box, to finish, and back
+- 总量 for units that are amounts themselves (160万 × 4 = 640万)
+- 另存为新药品 / 联合用药, and editing a 联合用药 straight from a 病史
+
 ## Credits
 
 `assets/body.svg` is [Human anatomy organs](https://commons.wikimedia.org/wiki/File:202403_human_anatomy_organs.svg)

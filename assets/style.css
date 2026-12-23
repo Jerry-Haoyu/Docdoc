@@ -86,7 +86,9 @@ iframe{flex:1;border:0;width:100%}
 .conds .notes{margin-top:.5em}.notes>form:not([hidden])~small{display:none}  /* 未填写: only while no type of 其他病史 is shown */
 .small{width:min(34em,92vw)}
 .saved{font-size:13px;font-weight:normal;margin-left:auto}.saved.bad{color:#dc2626;font-weight:bold}
-.allergy li{color:#dc2626;font-weight:bold}  /* 药物过敏: hard to miss */
+/* 药物过敏: hard to miss once there is one (not for 无 or 未填写) */
+.conds>.allergy:has(li:not(.none)){background:#fef2f2;border:2px solid #dc2626;border-radius:8px;padding:.6em 1em}
+.allergy:has(li:not(.none)) b{color:#b91c1c;font-size:1.15em}.allergy li{color:#dc2626;font-weight:bold;font-size:1.15em}
 .conds li.none{color:#16a34a;font-weight:bold}  /* 无: asked, none */
 .newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;
         font-size:1.4em;padding:.6em 1em;margin:.8em 0}
@@ -133,7 +135,7 @@ dialog::backdrop{background:#0006}
 .vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:.6em;margin:1em 0}  /* a column per device: its drawing, then its boxes */
 .vitals>div{display:flex;flex-direction:column;align-items:center;gap:.4em;border:1px solid #d1d5db;border-radius:8px;padding:.6em}
 .vitals svg{height:80px;fill:none;stroke:#374151;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.vitals label{margin:0;display:grid;grid-template-columns:5.2em 10.2em;align-items:center;white-space:nowrap}
+.vitals p{margin:0}.vitals label{margin:0;display:grid;grid-template-columns:5.2em 10.2em;align-items:center;white-space:nowrap}
 @media(max-width:1000px){.vitals{grid-template-columns:1fr 1fr}}
 /* 疾病成因 pictures, right of the human model */
 .causes{display:grid;grid-template-columns:repeat(3,1fr);gap:.5em}
@@ -153,3 +155,10 @@ label:has(>.when){display:inline-block}  /* 📅 beside it */
 /* 设置: 基础疾病, class by class */
 .tree{border-bottom:1px solid #e5e7eb;padding:.4em 0}.tree summary{cursor:pointer;font-weight:bold;padding:.2em 0}
 .tree>:not(summary){margin-left:1.2em}.tree+form{margin-top:.8em}
+/* a ticked drug: ▲ ▼ change its place in the 处方 */
+.move{display:none;white-space:nowrap;margin-left:.3em}tr:has(.tick:checked) .move{display:inline}.move button{color:#6b7280;font-size:12px}
+/* 病史: the IV as a row of bottles */
+.ivcards{display:flex;flex-wrap:wrap;gap:1em}.ivcard{width:11em;border:1px solid #d1d5db;border-radius:10px;padding:.6em;text-align:center;background:#fff}
+.ivcard[draggable]{cursor:grab}.ivcard.over{outline:3px solid #2563eb;background:#eff6ff}
+.ivcard svg{display:block;width:9em;margin:.3em auto;stroke:#475569;stroke-width:2}.ivcard text{stroke:none;fill:#1e3a8a;font-size:13px;font-weight:bold;text-anchor:middle}
+.ivcard ul{list-style:none;margin:0;padding:0;font-size:14px}.ivcard li{border-top:1px solid #e5e7eb;padding:.3em 0}

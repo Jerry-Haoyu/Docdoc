@@ -1,5 +1,5 @@
 """Shared HTML: the page wrapper and small formatters. What the browser gets as-is (CSS, script, drawing) is in assets/."""
-import html
+import html, re
 from datetime import date
 from pathlib import Path
 
@@ -13,6 +13,7 @@ BODY = (ASSETS / "body.svg").read_text(encoding="utf-8")  # the human model in t
 
 
 SAVED = "<small class=saved>自动保存</small>"  # in a form with data-autosave: what app.js last did, see save()
+SAVED_LEAVING = "<small class=saved>离开时自动保存</small>"  # data-autosave=close: nothing is saved before, so 另存为新 leaves the old one as it was
 
 # First in a form whose only buttons delete something: Enter in a box presses a form's first button, and this one does nothing
 NO_ENTER = "<button disabled hidden></button>"
@@ -33,11 +34,21 @@ def age(dob):  # dob: "YYYY-MM-DD", or just "YYYY" when only the age was given
 
 
 def num(x):
-    return f"{x:g}"
+    return f"{round(x, 6):.12g}"  # 12 digits: 1600000, not 1.6e+06
+
+
+def measured(unit, per=None):
+    """A unit that is itself an amount, 160万 (or （160万）): 1 of it is 160 of 万, so 4 of them are 640万, not "4160万".
+    -> (how many of the plain unit one is, per in the plain unit, the plain unit). measured() in app.js does the same."""
+    unit = unit or ""
+    if m := re.fullmatch(r"[（(]?\s*(\d+(?:\.\d+)?)\s*([^\d\s/:：（）()]+)\s*[)）]?", unit):
+        return float(m[1]), (per or 1) * float(m[1]), m[2]
+    return 1, per, f"（{unit}）" if unit[:1].isdigit() else unit  # 10ml:0.5g: kept apart from the number before it
 
 
 def dose(qty, unit, per=None):  # 总量 2.25g; counted in 单位剂量 (per): 0.75g × 3 = 2.25g
-    u = esc(unit or "")
+    each, per, unit = measured(unit, per)
+    qty, u = qty * each, esc(unit)
     return (f"{num(per)}{u} × {num(qty / per)} = " if per else "") + f"{num(qty)}{u}"
 
 
