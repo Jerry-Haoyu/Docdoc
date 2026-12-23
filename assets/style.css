@@ -14,6 +14,10 @@ tfoot td{position:sticky;bottom:0;background:#fff;border-bottom:0;padding:.6em 0
 .addnew:hover{background:#1d4ed8}
 .due{display:flex;gap:1em;align-items:center;color:#c2410c}
 .warn{color:#dc2626;font-weight:bold}
+tr.at{outline:2px solid #2563eb;outline-offset:-2px}  /* search boxes: what Enter chooses; ↑ ↓ move it */
+.ask{position:relative}.ask .scroll{display:none;position:absolute;z-index:5;left:0;right:0;max-height:20em;overflow:auto;background:#fff;border:1px solid #9ca3af;border-radius:8px;box-shadow:0 6px 16px #0003;padding:.3em}
+.ask:focus-within .scroll{display:block}.ask td{padding:0}.ask td button{width:100%;margin:0;background:none;color:#222;text-align:left}.ask td button:hover{background:#eff6ff}
+.ask .class td{padding:.5em .4em .1em;font-size:13px;font-weight:bold;color:#1d4ed8}
 .searchline{display:flex;gap:.5em;align-items:center}.searchline .search{flex:1;min-width:0}
 .adddrug{white-space:nowrap;font-size:13px;padding:.75em .8em;margin:0}
 /* IV: several drugs in one bottle: a 同瓶 bar on the left, one pale colour per bottle (paint() in app.js) */
@@ -88,6 +92,8 @@ iframe{flex:1;border:0;width:100%}
         font-size:1.4em;padding:.6em 1em;margin:.8em 0}
 /* timeline: one grid; row 1 = boxes above, row 2 = arrow line + dots, row 3 = boxes below */
 .tl{display:grid;grid-template-rows:auto 16px auto;grid-auto-columns:12em;gap:6px 10px;overflow-x:auto;padding:.5em 0}
+.tl[hidden]{display:none}
+.reuse button.box:focus{outline:2px solid #2563eb}.reuse button.box{display:block;margin:0;background:#fff;color:#222;text-align:left;white-space:normal}.reuse button.box:hover{background:#eff6ff}
 .line{grid-row:2;align-self:center;border-top:2px solid #6b7280;position:relative}
 .line::after{content:"";position:absolute;right:-2px;top:-8px;border:7px solid transparent;border-left:12px solid #6b7280;border-right:0}
 .dot{grid-row:2;place-self:center;width:12px;height:12px;border-radius:50%;z-index:1}
@@ -124,7 +130,11 @@ dialog::backdrop{background:#0006}
 .body .on path{fill:#f97316;fill-opacity:.8}
 .body [data-site="皮肤"].on path{fill:#fdba74;fill-opacity:.5}
 .dx-text{white-space:pre-wrap}
-.vitals{display:flex;flex-wrap:wrap;gap:.4em 1.5em;margin:.8em 0}.vitals label{margin:0}  /* 体温 / 脉搏 / 血氧 / 血压 */
+.vitals{display:grid;grid-template-columns:repeat(4,1fr);gap:1em;margin:1em 0}  /* a column per device: its drawing, then its boxes */
+.vitals>div{display:flex;flex-direction:column;align-items:center;gap:.4em;border:1px solid #d1d5db;border-radius:8px;padding:.6em}
+.vitals svg{height:80px;fill:none;stroke:#374151;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.vitals label{margin:0;display:grid;grid-template-columns:5.2em 10em;align-items:center}
+@media(max-width:1000px){.vitals{grid-template-columns:1fr 1fr}}
 /* 疾病成因 pictures, right of the human model */
 .causes{display:grid;grid-template-columns:repeat(3,1fr);gap:.5em}
 .cbox{display:flex;flex-direction:column;align-items:center;gap:.2em;aspect-ratio:1;justify-content:center;margin:0;

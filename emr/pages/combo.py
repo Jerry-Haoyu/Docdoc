@@ -3,7 +3,7 @@ Each is in a group (设置 → 联合用药分类; 炎🔥 and 牙🦷 to start)
 药价合计 + 操作费 (fee), or a 自定价 (price) that covers its drugs. /combos lists them by group; the 新增联合模式 dialog
 adds one; /combo?id= edits or deletes it."""
 from ..db import UNIT_PRICE, change, combo_total, db, one
-from ..ui import SAVED, esc, num, options, page
+from ..ui import NO_ENTER, SAVED, esc, num, options, page
 from .drug import new_drug_dialog
 from .rx import drug_pickers, ticked_drugs
 
@@ -21,14 +21,14 @@ def combo_form(cid=None, name="", chosen=None, group=None, price=None, fee=0):
     custom = price is not None
     # typing in a price box picks its mode
     return f'''<form method=post action=/combo{' data-autosave=on data-back=/combos' if cid else ''}>
-{f"<input type=hidden name=id value={cid}>{SAVED}" if cid else ""}<div class=pricing><input class=search name=name required placeholder="名称，如：炎1" value="{esc(name)}">
+{f"<input type=hidden name=id value={cid}>{NO_ENTER}{SAVED}" if cid else ""}<div class=pricing><input class=search name=name autofocus required placeholder="名称，如：炎1" value="{esc(name)}">
 <select name=group><option value="">未分类</option>{options(groups, group)}</select></div>
 <div class=pricing><b>价格：</b><label><input type=radio name=mode value=sum{"" if custom else " checked"}> 药价合计 + 操作费
   <input class=qty name=fee type=number step=any min=0 placeholder="元" value="{num(fee) if fee else ""}" oninput="this.form.mode.value = 'sum'"></label>
 <label><input type=radio name=mode value=custom{" checked" if custom else ""}> 自定价
   <input class=qty name=price type=number step=any min=0 placeholder="元" value="{num(price) if custom else ""}" oninput="this.form.mode.value = 'custom'"></label></div>
-<div class=pick>{drug_pickers(f"c{cid or 'new'}", chosen or {}, fluids=False)}</div>
-<button class=big>{"完成" if cid else "添加"}</button> {delete if cid else ""}</form>'''
+<div class=pick>{drug_pickers(f"c{cid or 'new'}", chosen or {})}</div>
+{delete if cid else "<button class=big>添加</button>"}</form>'''
 
 
 def new_combo_dialog():
@@ -51,12 +51,14 @@ def combos_page(q):  # GET /combos: one card per group; combos in no group (or a
 def combo_page(q):  # GET /combo?id=
     cid = int(q["id"])
     row = one("SELECT name, group_id, price, fee FROM combo WHERE id=?", (cid,))
-    chosen = {d: (qt, None, None, b, None) for d, qt, b in db.execute("SELECT drug_id, qty, bottle FROM combo_drug WHERE combo_id=?", (cid,))}
+    chosen = {d: (qt, fl, ml, b, None) for d, qt, fl, ml, b in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle FROM combo_drug WHERE combo_id=?", (cid,))}
     return page(f'<a class=back href="/combos">← 联合用药</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen, *row[1:])}</div>{new_drug_dialog()}')
 
 
 def save_combo(f):  # POST /combo: new (no id) or changed
-    lines = [(d["id"], d["qty"], d["bottle"]) for d in ticked_drugs(f)]
+    drugs = {d["id"]: d for d in ticked_drugs(f)}
+    heads = {i: drugs[d["bottle"] or i] for i, d in drugs.items()}  # its bottle's first drug has the fluid
+    lines = [(i, d["qty"], d["bottle"], heads[i]["fluid"], heads[i]["ml"]) for i, d in drugs.items()]
     if not lines:
         raise ValueError("联合用药至少要有一种药")
     group = int(f["group"]) if f.get("group") else None
@@ -73,7 +75,7 @@ def save_combo(f):  # POST /combo: new (no id) or changed
             db.execute("DELETE FROM combo_drug WHERE combo_id=?", (cid,))
         else:
             cid = db.execute("INSERT INTO combo(name, group_id, price, fee) VALUES(?,?,?,?)", vals).lastrowid
-        db.executemany("INSERT INTO combo_drug(combo_id, drug_id, qty, bottle) VALUES(?,?,?,?)", [(cid, *x) for x in lines])
+        db.executemany("INSERT INTO combo_drug(combo_id, drug_id, qty, bottle, fluid, fluid_ml) VALUES(?,?,?,?,?,?)", [(cid, *x) for x in lines])
     return "/combos"
 
 

@@ -23,12 +23,16 @@ def picker(tbody, kind, rows, label, add=""):  # add: a button next to the searc
     return f'<div><div class=searchline>{search_box(kind, tbody, label, drop=True)}{add}</div><div class=scroll><table><tbody id={tbody}>{rows}</tbody></table></div></div>'
 
 
+def fluid_text(fl, ml):  # a 联合用药's saved fluid, after the drug; nothing if both are 默认
+    return "".join(f" {x}" for x in ("" if fl is None else FLUIDS[fl], f"{ml}ml" if ml else "") if x)
+
+
 def split(qty, per):  # a 总量 -> (单位数, 单位剂量): counted in the drug's 单位剂量 if that comes out even, else in ones
     n = round(qty / (per or 1), 6)
     return (n, per) if per and n == round(n, 2) and round(n * per, 6) == round(qty, 6) else (qty, 1)
 
 
-def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None, price=0, unit_then=None):
+def drug_row(i, name, maker, unit, route, chosen, per=None, count=None, price=0, unit_then=None):
     """One drug in a picker; chosen: (总量, fluid, ml, bottle, 单位剂量 it was counted in) if ticked, else None. The amount is two
     boxes, 单位剂量 (d<id>) × 单位数 (n<id>), and their 总量, worked out by update() in app.js. They start at the drug's 单位剂量
     (per; 1 if it has none) and 默认单位数 (count; filled in by tick()), and can be changed for this prescription.
@@ -38,35 +42,34 @@ def drug_row(i, name, maker, unit, route, chosen, fluids, per=None, count=None, 
     n, each = (None, per or 1) if qty is None else (qty / used, used) if used else split(qty, per)
     on = " required" if chosen else ""
     # IV: dragging another IV drug's name onto it (dragstart in app.js) puts that one in the same bottle. A drug in another's
-    # bottle (bottle = that drug's id, form field b<id>) shares its fluid (同上; see .member in the CSS). fluids: a choice of fluid too.
+    # bottle (bottle = that drug's id, form field b<id>) shares its fluid (同上; see .member in the CSS).
     iv = route == 1
-    fluid = ((f'<small class=lbl>溶媒</small><select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> '
-              f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>' if fluids else "")
-             + f'<span class=samebottle>{"<small>同上</small> " if fluids else ""}<button type=button class=link onclick="leave(this.closest(\'tr\'))">移出</button>'
+    fluid = (f'<small class=lbl>溶媒</small><select name=f{i}><option value="">默认</option>{options(enumerate(FLUIDS), fl)}</select> '
+              f'<select name=m{i}><option value="">默认</option>{options(((x, f"{x}ml") for x in FLUID_ML), ml)}</select>'
+             + f'<span class=samebottle><small>同上</small> <button type=button class=link onclick="leave(this.closest(\'tr\'))">移出</button>'
              + (f"<input type=hidden name=b{i} value={bottle}>" if bottle else "") + "</span>") if iv else ""
     own = ' ondblclick="editDrug(this)"' if unit_then is None else ""
     edit = (f'<span class=dname{" draggable=true" if iv else ""}{own} title="{"拖到已勾选的药品上：同瓶；" if iv else ""}{"双击修改单位、单位剂量、默认单位数、单价" if unit_then is None else ""}" data-name="{esc(name)}" '
-            f'data-unit="{u}" data-per="{num(per) if per else ""}" data-count="{num(count) if count else ""}" data-price="{num(price)}" data-fluids={int(fluids)}>{esc(name)}</span>')
+            f'data-unit="{u}" data-per="{num(per) if per else ""}" data-count="{num(count) if count else ""}" data-price="{num(price)}">{esc(name)}</span>')
     return row(i, f"t{i}", chosen is not None, edit + (f"<br><small>{esc(maker)}</small>" if maker else ""),
-               ("<small class=lbl>剂量</small>" if iv and fluids else "") + f'<span class=dose><input class=per name=d{i} type=number step=any min=0 placeholder="单位剂量" value="{num(each)}" oninput="typed(this)" data-positive=1{on}>{u}'
+               ("<small class=lbl>剂量</small>" if iv else "") + f'<span class=dose><input class=per name=d{i} type=number step=any min=0 placeholder="单位剂量" value="{num(each)}" oninput="typed(this)" data-positive=1{on}>{u}'
                f' × {amount(f"n{i}", n, "单位数", chosen is not None, positive=True)} = <output>{num(qty) if qty is not None else "—"}</output>{u}</span>',
                fluid, attrs=(f" data-count={num(count)}" if count else "")
                + (f" data-bottle={bottle} class=member" if bottle and iv else ""))
 
 
-def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}, units={}):  # never changed in here, so the shared {} is safe
+def drug_pickers(prefix, chosen, combos=False, chosen_combos={}, units={}):  # never changed in here, so the shared {} is safe
     """The 静脉注射 / 口服 / 外用 pickers. chosen: {drug id: (总量, fluid, ml, bottle, 单位剂量)} already ticked (shown even if the drug was deleted since).
     combos=True: 联合用药 are listed too, as a block above the drugs; ticking one (form field c<id>) ticks all its drugs (in whichever
     picker they are). chosen_combos: {id: (name, price)} of those already in the visit, shown ticked at the price they were
     prescribed at, even if the combo was emptied or deleted since (so saving again keeps them; untick to remove).
-    units: {drug id: its unit when it was paid}, for a paid 处方.
-    fluids=False: no IV fluid choice (联合用药 leave it to prescribing time), though drugs can share a bottle."""
+    units: {drug id: its unit when it was paid}, for a paid 处方."""
     rows = ["", "", ""]  # by drug route: 口服, 静脉注射, 外用
     for i, n, m, u, route, deleted, per, count, price in db.execute(
             "SELECT id, name, maker, unit, route, deleted, dose, count, price FROM drug ORDER BY name"):
         if deleted and i not in chosen:
             continue
-        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), fluids, per, count, price, units.get(i))
+        rows[route] += drug_row(i, n, m, u, route, chosen.get(i), per, count, price, units.get(i))
     # (a shared bottle's other drugs are put back under its first by seat() in app.js when the page opens)
     if combos:
         current = db.execute("SELECT id, name, price, fee FROM combo ORDER BY name DESC").fetchall()
@@ -75,7 +78,7 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}, un
                 rows[1] = (f'<tr data-id=c{cid} class=combo><td><input type=checkbox class=tick name=c{cid} onchange="combo(this)" data-fill="[]" '
                            f'checked><td colspan=3><b>{esc(name)}</b> <small>联合用药 ¥{price:.2f}（已删除，取消勾选即从处方移除）</small>') + rows[1]
         for cid, name, price, fee in current:
-            lines = db.execute(f"""SELECT d.id, d.name, d.unit, d.route, d.dose, c.bottle, {UNIT_PRICE}, c.qty FROM combo_drug c
+            lines = db.execute(f"""SELECT d.id, d.name, d.unit, d.route, d.dose, c.bottle, c.fluid, c.fluid_ml, {UNIT_PRICE}, c.qty FROM combo_drug c
                 JOIN drug d ON d.id = c.drug_id WHERE c.combo_id=? AND NOT d.deleted ORDER BY d.route = 1 DESC,
                 COALESCE((SELECT name FROM drug WHERE id = c.bottle), d.name), COALESCE(c.bottle, d.id), c.bottle IS NOT NULL, d.name""", (cid,)).fetchall()
             if not lines and cid not in chosen_combos:
@@ -87,8 +90,8 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}, un
                 if r == 1:
                     first.setdefault(b or i, i)
             bottle = {i: first[b or i] for i, _, _, r, _, b, *_ in lines if r == 1 and first[b or i] != i}
-            fill = esc(json.dumps([[i, *split(q, per), bottle.get(i)] for i, _, _, _, per, _, _, q in lines]))
-            text = "<br>".join(f"{'↳ ' if i in bottle else ''}{esc(n)} {dose(q, u)}" for i, n, u, *_, q in lines)
+            fill = esc(json.dumps([[i, *split(q, per), bottle.get(i), fl, ml] for i, _, _, _, per, _, fl, ml, _, q in lines]))
+            text = "<br>".join(f"{'↳ ' if i in bottle else ''}{esc(n)} {dose(q, u)}{fluid_text(fl, ml) if i not in bottle else ''}" for i, n, u, _, _, _, fl, ml, _, q in lines)
             on = cid in chosen_combos
             total = chosen_combos[cid][1] if on else combo_total(price, fee, sum(p * q for *_, p, q in lines))  # on: as prescribed
             rows[where] = (f'<tr data-id=c{cid} class=combo{"" if on else " hidden"}><td><input type=checkbox class=tick name=c{cid} '
@@ -98,7 +101,7 @@ def drug_pickers(prefix, chosen, combos=False, fluids=True, chosen_combos={}, un
     # ➕ next to each search box, always (the same drug may come from another 厂商): opens the 新增药品 board (drug.new_drug_dialog,
     # which the page must have) for this 种类; the new drug comes back ticked in the picker
     return "".join(picker(prefix + key, kind, rows[route], label, f'''<button type=button class=adddrug
-        onclick="openDrug(this, '{prefix}', '{ROUTES[route]}', {int(fluids)})">➕未找到需要的药物？添加</button>''')
+        onclick="openDrug(this, '{prefix}', '{ROUTES[route]}')">➕未找到需要的药物？添加</button>''')
                    for route, key, label in ((1, "iv", "静脉注射用药"), (0, "oral", "口服用药"), (2, "ext", "外用药")))
 
 

@@ -58,9 +58,9 @@ assert "<td>3g<td>" in card4()
 html = patient_page({"id": "1", "v": str(v4), "edit": "1"})  # the name, double-clicked, opens the editor with the drug's settings
 assert 'ondblclick="editDrug(this)"' in html and 'data-name="头孢呋辛" data-unit="g" data-per="" data-count=""' in html
 assert f'name=d{cef} type=number step=any min=0 placeholder="单位剂量" value="1"' in html  # no 单位剂量: 单位数 × 1
-assert save_defaults({"id": str(cef), "fluids": "1", "unit": "g", "dose": "0.75", "count": "3", "price": "18"}) == f"/drug/row?id={cef}&fluids=1"
+assert save_defaults({"id": str(cef), "unit": "g", "dose": "0.75", "count": "3", "price": "18"}) == f"/drug/row?id={cef}"
 assert db.execute("SELECT name, unit, dose, count, price FROM drug WHERE id=?", (cef,)).fetchone() == ("头孢呋辛", "g", 0.75, 3, 18)
-row = drug_row_page({"id": str(cef), "fluids": "1"})  # ticked at the 默认单位数: 0.75g × 3 = 2.25g
+row = drug_row_page({"id": str(cef)})  # ticked at the 默认单位数: 0.75g × 3 = 2.25g
 assert 'data-per="0.75" data-count="3"' in row and 'placeholder="单位数" value="3"' in row and 'placeholder="单位剂量" value="0.75"' in row and " = <output>2.25</output>g" in row and row.index("name=d") < row.index("name=n")
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})  # × the drug's 单位剂量
 assert db.execute("SELECT qty, dose FROM rx WHERE visit_id=?", (v4,)).fetchone() == (3, 0.75)
@@ -83,7 +83,7 @@ for bad in ("0", "-1", "nan", "inf", "abc"):
         pass
 db.execute("UPDATE drug SET maker = '<厂>' WHERE id=?", (cef,))  # 厂商: in the record, for the nurse, and in the pickers
 assert "头孢呋辛 <small>&lt;厂&gt;</small>" in card4() and "头孢呋辛（&lt;厂&gt;） 0.5g × 2" in iv_lines(v4)
-assert "<br><small>&lt;厂&gt;</small>" in drug_row_page({"id": str(cef), "fluids": "1"})
+assert "<br><small>&lt;厂&gt;</small>" in drug_row_page({"id": str(cef)})
 db.execute("UPDATE drug SET maker = NULL WHERE id=?", (cef,))
 save_visit({"id": "1", "v": str(v4), f"t{cef}": "on", f"n{cef}": "4"})
 pay({"v": str(v4), "method": "1"})
@@ -133,7 +133,7 @@ db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (bv,))  # out of the way o
 from emr.pages.patient import patient_page, vitals_text
 vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
 assert db.execute("SELECT temp, pulse, spo2, glucose, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (38.5, 96, None, 7.8, 130, 85)
-assert vitals_text(vid) == ("体温 <b>38.5°C</b> · 脉搏 <b>96次/分</b> · 血氧饱和度 <small>未测量</small> · 血糖 <b>7.8mmol/L</b> · "
+assert vitals_text(vid) == ("体温 <b>38.5°C</b> · 血氧饱和度 <small>未测量</small> · 脉搏 <b>96次/分</b> · 血糖 <b>7.8mmol/L</b> · "
                             "血压 <b>130/85mmHg</b>")
 save_visit({"id": "1", "v": str(vid), "spo2": "97"})  # edit: the others now 未测量
 assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (None, None, 97, None, None)
@@ -155,7 +155,7 @@ with db:
 v2 = int(save_visit({"id": "1", "c1": "on", "t1": "on", "n1": "2", "c2": "on", "t2": "on", "n2": "6"}).split("v=")[1])
 card = lambda: visit_card(v2)
 assert "结账 ¥413.00" in card() and "含于联合用药" in card()  # 头孢 2 × ¥99 + 操作费 15 + 牙1 ¥200 (布洛芬 included)
-assert 'name=c2 onchange="combo(this)" data-fill="[[2, 6.0, 1, null]]" checked' in patient_page({"id": "1", "v": str(v2), "edit": "1"})  # still ticked
+assert 'name=c2 onchange="combo(this)" data-fill="[[2, 6.0, 1, null, null, null]]" checked' in patient_page({"id": "1", "v": str(v2), "edit": "1"})  # still ticked
 db.execute("UPDATE combo SET price = 300 WHERE id = 2")
 save_visit({"id": "1", "v": str(v2), "c2": "on", "t2": "on", "n2": "6"})  # edit: 炎1 dropped; 牙1 keeps the price it was prescribed at
 assert "结账 ¥200.00" in card()
@@ -235,7 +235,7 @@ edit_diseases({"id": "1", "c": "20"})
 edit_diseases({"id": "1", "c": "10"})  # a surgery is not a 基础疾病 or allergy: ignored
 html = patient_page({"id": "1"})
 assert html.index("基础疾病：") < html.index("药物过敏：") < html.index("青霉素") and "<li>青霉素" in html and "<li>清创缝合" not in html
-assert '<option value="21">高血压' in html.split("药物过敏：")[0]  # 高血压 offered under 基础疾病 only
+assert '<button name=c value=21>高血压' in html.split("药物过敏：")[0]  # 高血压 offered under 基础疾病 only
 # 未填写 (never asked) / 无 (asked: none); adding an entry ends 无
 html = patient_page({"id": "1"}).split("基础疾病：")[1]
 assert "未填写" in html.split("药物过敏：")[0] and "未填写" not in html.split("药物过敏：")[1].split("其他病史：")[0]  # 基础疾病 empty; allergy has 青霉素
@@ -278,23 +278,27 @@ assert photo.delete_photo({"id": str(pic)}) == "/photos?v=1"
 assert db.execute("SELECT COUNT(*) FROM photo").fetchone() == (0,) and "暂无图片" in photo.photos({"v": "1"})
 # 使用上次相同处方: the latest 病史 with a 处方, in 新增病史 only
 import html as h, json
-from emr.pages.patient import last_rx
+from emr.pages.patient import past_rx
 with db:
     db.execute("INSERT INTO patient(id, name) VALUES(70, '同方')")
     db.executemany("INSERT INTO drug(id, name, unit, route, dose, deleted) VALUES(?,?,?,?,?,0)", [(71, "甲<", "g", 1, 0.75), (72, "乙", "mg", 1, None), (73, "丙", "mg", 1, None), (74, "丁", "粒", 0, None)])
     db.execute("INSERT INTO combo(id, name, price) VALUES(70, '套', 100)"); db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(70, 74, 6)")
-filled = lambda: json.loads(h.unescape(re.search('data-fill="([^"]*)" onclick="sameRx', last_rx(70))[1]))
-assert last_rx(70) == "" and "sameRx(this)" not in patient_page({"id": "70"})
+filled = lambda: json.loads(h.unescape(re.search('data-fill="([^"]*)" onclick="sameRx', past_rx(70))[1]))
+assert past_rx(70) == "" and "sameRx(this)" not in patient_page({"id": "70"})
 lv = int(save_visit({"id": "70", "t71": "on", "n71": "4", "d71": "0.5", "f71": "1", "m71": "250", "t72": "on", "n72": "5", "b72": "71", "t73": "on", "n73": "1", "b73": "71", "t74": "on", "n74": "6", "c70": "on"}).split("v=")[1])
 save_visit({"id": "70", "note3": "没有处方"})  # newer, nothing prescribed: skipped
 assert filled() == [[[71, 4, 0.5, None, 1, 250], [74, 6, 1, None, None, None], [72, 5, 1, 71, 1, 250], [73, 1, 1, 71, 1, 250]], [70]]
-assert "甲&lt;、丁、乙、丙、套" in last_rx(70) and "class=warn" not in last_rx(70)
+assert "甲&lt;、丁、乙、丙、套" in past_rx(70) and "class=warn" not in past_rx(70)
 assert patient_page({"id": "70", "v": str(lv), "edit": "1"}).count("sameRx(this)") == 1
+early = int(save_visit({"id": "70", "created": "2020-1-2", "t74": "on", "n74": "3", "note3": "<早>"}).split("v=")[1])  # every day with a 处方, oldest first
+day, data = re.findall('data-day=(\S+) data-fill="([^"]*)"', past_rx(70))[0]
+assert day == "2020-01-02" and json.loads(h.unescape(data)) == [[[74, 3, 1, None, None, None]], []] and past_rx(70).count("sameRx(this)") == 2 and "&lt;早&gt;" in past_rx(70)
+delete_visit({"v": str(early)}); assert past_rx(70).count("sameRx(this)") == 1
 pay({"v": str(lv), "method": "0"})
 db.execute("UPDATE drug SET deleted = 1 WHERE id IN (71, 74)"); db.execute("UPDATE drug SET unit = 'g' WHERE id = 73")
 assert filled() == [[[72, 5, 1, None, 1, 250], [73, "", 1, 72, 1, 250]], []]  # bottle and fluid live on; 1 mg does not become 1 g
-assert "已删除，不会填入：甲&lt;、丁、套。单位已改，请核对用量：丙。" in last_rx(70)
-db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (lv,)); assert last_rx(70) == ""
+assert "已删除，不会填入：甲&lt;、丁、套。单位已改，请核对用量：丙。" in past_rx(70)
+db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (lv,)); assert past_rx(70) == ""
 # a paid 病史 can be changed: what was there keeps its price and unit, new drugs cost today's, and the difference is shown
 with db:
     db.execute("INSERT INTO patient(id, name) VALUES(80, '改')")

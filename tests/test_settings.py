@@ -21,4 +21,41 @@ for bad in ({"lat": "999", "lon": "0"}, {"lon": "0"}, {"lat": "1", "lon": '"><sc
     except ValueError:
         pass
 assert setting("clinic_lon") == ""  # nothing was stored
+# 基础疾病 in user-made classes: shown class by class in the patient's search box, 未分类 last; no classes, no headings
+import json, re
+from emr.db import db
+from emr.pages.patient import choices, edit_diseases
+from emr.pages.settings import save_settings
+from emr.search import match
+db.execute("INSERT INTO patient(id, name) VALUES(1, 'a')")
+for n in ("高血压", "哮喘", "痛风"): save_settings({"kind": "disease", "name": n})
+ids = dict(db.execute("SELECT name, id FROM choice WHERE kind = 'disease'"))
+listed = lambda: re.findall(r"<tr class=class[^>]*><td>([^<]+)|name=c value=\d+>([^<]+)</button>", choices(1, "disease", "基础疾病"))
+assert [b for _, b in listed()] == ["哮喘", "痛风", "高血压"]
+for n in ("心血管<", "呼吸"): save_settings({"kind": "disease_class", "name": n})
+heart, lung = (i for i, in db.execute("SELECT id FROM choice WHERE kind = 'disease_class' ORDER BY id"))
+save_settings({"kind": "disease", "id": str(ids["高血压"]), "class": str(heart)}); save_settings({"kind": "disease", "id": str(ids["哮喘"]), "class": str(lung)})
+save_settings({"kind": "disease", "name": "冠心病", "class": str(heart)})
+assert ["".join(x) for x in listed()] == ["心血管&lt;", "冠心病", "高血压", "呼吸", "哮喘", "未分类", "痛风"]
+assert f"<option value=\"{heart}\" selected>心血管&lt;" in settings_page({})
+found = lambda q: json.loads(match({"kind": "disease", "q": q})[0])
+assert found("gxy")[0] == ids["高血压"] and ids["高血压"] in found("心血管") and len(found("心血管")) == 2  # by pinyin; by class
+assert edit_diseases({"id": "1", "kind": "disease", "c": str(ids["高血压"])}) == "/p?id=1&add=disease" and "高血压" not in ["".join(x) for x in listed()]
+save_settings({"kind": "disease_class", "del": str(lung)}); assert ["".join(x) for x in listed()] == ["心血管&lt;", "冠心病", "未分类", "哮喘", "痛风"]
+save_settings({"kind": "disease", "id": str(ids["哮喘"])}); assert db.execute("SELECT class_id FROM choice WHERE id=?", (ids["哮喘"],)).fetchone() == (None,)
+n = lambda: db.execute("SELECT COUNT(*) FROM choice").fetchone()[0]
+before = n()
+assert save_settings({"kind": "disease", "name": " 痛风 ", "class": str(heart)}) == f"/settings?add=disease&class={heart}" and n() == before  # there already
+page = settings_page({"add": "disease", "class": str(heart)}); assert page.count("autofocus placeholder=") == 1 and "⊕ 添加" not in page
+try:
+    save_settings({"kind": "disease", "name": "  "})
+    raise AssertionError("blank name")
+except ValueError:
+    pass
+for bad in ({"id": str(ids["哮喘"]), "class": "999"}, {"id": str(ids["哮喘"]), "class": str(ids["痛风"])}, {"id": "999", "class": str(heart)}):
+    try:
+        save_settings({"kind": "disease", **bad})
+        raise AssertionError(bad)
+    except KeyError:
+        pass
 print("ok")

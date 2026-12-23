@@ -14,6 +14,9 @@ BODY = (ASSETS / "body.svg").read_text(encoding="utf-8")  # the human model in t
 
 SAVED = "<small class=saved>自动保存</small>"  # in a form with data-autosave: what app.js last did, see save()
 
+# First in a form whose only buttons delete something: Enter in a box presses a form's first button, and this one does nothing
+NO_ENTER = "<button disabled hidden></button>"
+
 
 def tag(s):
     return f'<span class="tag {STATES[s][1]}">{STATES[s][0]}</span>'

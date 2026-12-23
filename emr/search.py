@@ -16,6 +16,8 @@ SOURCES = {  # what each search box searches: (id, text, text) rows
     "patients": "SELECT id, name, phone FROM patient WHERE NOT deleted",
     "drugs": "SELECT id, name, maker FROM drug WHERE NOT deleted",
     "surgeries": "SELECT id, name, NULL FROM choice WHERE kind = 'surgery' AND NOT deleted",
+    "disease": "SELECT c.id, c.name, k.name FROM choice c LEFT JOIN choice k ON k.id = c.class_id AND NOT k.deleted WHERE c.kind = 'disease' AND NOT c.deleted",
+    "allergy": "SELECT id, name, NULL FROM choice WHERE kind = 'allergy' AND NOT deleted",
     "combos": f"SELECT id, name, {COMBO_DRUGS} FROM combo",
     "rx": f"SELECT id, name, maker FROM drug WHERE NOT deleted UNION ALL SELECT 'c' || id, name, {COMBO_DRUGS} FROM combo",  # combo ids: c<id>
 }

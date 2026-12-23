@@ -19,7 +19,7 @@ HISTORY = ["药物史", "过往病史", "家族史", "手术史"]  # a patient's
 FLUID_ML = [100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
 # visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
-VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("pulse", "脉搏", "次/分", 1, 20, 250), ("spo2", "血氧饱和度", "%", 1, 50, 100),
+VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("spo2", "血氧饱和度", "%", 1, 50, 100), ("pulse", "脉搏", "次/分", 1, 20, 250),
           ("glucose", "血糖", "mmol/L", 0.1, 1, 35), ("bp_sys", "收缩压", "mmHg", 1, 50, 300), ("bp_dia", "舒张压", "mmHg", 1, 20, 200)]
 STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green"), ("已关闭·未结账", "gray")]
 CLOSE_AFTER = 20  # minutes without an edit until an unpaid 病史 counts as closed, see state()
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS drug(
     deleted INTEGER NOT NULL DEFAULT 0);  -- deleted drugs are hidden but kept, so old prescriptions still name them
 CREATE TABLE IF NOT EXISTS choice(      -- the lists edited on the settings page
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL,  -- 'disease' (基础疾病), 'allergy' (药物过敏), 'surgery' (简单普通外科手术),
-                                                  -- 'combo_group' (联合用药分类)
+                                                  -- 'combo_group' (联合用药分类), 'disease_class' (基础疾病分类)
     name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS patient_disease(  -- a patient's 基础疾病 and 药物过敏 (choices of kind 'disease' / 'allergy')
     patient_id INTEGER NOT NULL REFERENCES patient, choice_id INTEGER NOT NULL REFERENCES choice,
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS combo(       -- 联合用药: a named set of drugs, p
     id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS combo_drug(  -- one drug of a combo, with the quantity it fills in
     combo_id INTEGER NOT NULL REFERENCES combo ON DELETE CASCADE, drug_id INTEGER NOT NULL REFERENCES drug,
-    qty REAL NOT NULL, PRIMARY KEY (combo_id, drug_id));  -- no IV fluid: that is chosen when prescribing
+    qty REAL NOT NULL, PRIMARY KEY (combo_id, drug_id));
 CREATE TABLE IF NOT EXISTS op(          -- one surgery in a visit, priced by the doctor
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, choice_id INTEGER NOT NULL REFERENCES choice,
     price REAL NOT NULL);
@@ -87,6 +87,7 @@ for table, column, decl in [
         # the drug later doesn't change a paid 病史 (filled in below for lines from before). rx.spec / spec_unit: old, as above
         ("rx", "unit", "TEXT"), ("rx", "spec", "REAL"), ("rx", "spec_unit", "TEXT"),
         # IV: the drug whose bottle this one shares (同瓶; same fluid and ml as it); NULL = a bottle of its own
+        ("combo_drug", "fluid", "INTEGER"), ("combo_drug", "fluid_ml", "INTEGER"),  # IV: as in rx; filled in when the combo is ticked
         ("rx", "bottle", "INTEGER"), ("combo_drug", "bottle", "INTEGER"),  # a combo's drugs likewise: put together when it is ticked
         # A drug's amounts: 单位剂量 (dose) = how much of its unit one 单位 holds, e.g. 0.75 (g); 默认单位数 (count) = how many
         # 单位 a prescription fills in, e.g. 3; NULL = none. A prescription line's qty is the 总量 in the unit (2.25 g), and its
@@ -95,6 +96,7 @@ for table, column, decl in [
         ("visit", "skin", "INTEGER"),                          # 皮试 before the IV: NULL = not asked for, 1 = to do, 2 = done
         ("visit", "edited", "TEXT"),                           # last saved change; NULL = not since it was created
         ("visit", "paid_total", "REAL"),                       # what was paid, once a paid 处方 was changed to another total; else NULL
+        ("choice", "class_id", "INTEGER REFERENCES choice"),   # a 基础疾病's class, a 'disease_class' choice; NULL = 未分类
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计

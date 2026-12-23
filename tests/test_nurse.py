@@ -40,4 +40,11 @@ assert skin() == (2, 0) and sent[n:] == ["皮试通过，等待注射"]
 assert card()[0].endswith('<button class="card wait" name=v ') and "头孢（&lt;厂&gt;） 2g" in card()[1] and "皮试通过" in visit_card(v)
 nurse.iv_done({"v": str(v)}); assert skin() == (2, 1)
 nurse.iv_undo({"v": str(v)}); assert skin() == (2, 0) and "皮试｜" not in nurse.nurse_page({})  # 撤回: orange, no second 皮试
+# the 处方 changed while the nurse has it: a drug the 皮试 did not cover is tested first; no IV drug left, no card
+db.execute("INSERT INTO drug(id, name, unit, route) VALUES(4, '新加', 'g', 1)")
+two = {"id": "1", "v": str(v), "t1": "on", "n1": "2", "t2": "on", "n2": "5"}
+save_visit({**two, "n1": "3"}); assert skin() == (2, 0)  # another amount, or one drug fewer: still passed
+save_visit({**two, "t4": "on", "n4": "1"}); assert skin() == (1, 0) and "<p>皮试｜头孢（&lt;厂&gt;）、地塞米松、新加</p>" in nurse.nurse_page({})
+save_visit({"id": "1", "v": str(v), "t3": "on", "n3": "6"}); assert skin() == (None, 0) and v not in queue()
+save_visit(two); assert v not in queue() and "先皮试" in visit_card(v)  # to be sent again
 print("ok")
