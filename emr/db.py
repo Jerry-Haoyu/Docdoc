@@ -103,6 +103,7 @@ for table, column, decl in [
         ("visit", "edited", "TEXT"),                           # last saved change; NULL = not since it was created
         ("visit", "paid_total", "REAL"),                       # what was paid, once a paid 处方 was changed to another total; else NULL
         ("patient", "weight", "REAL"),                         # kg; NULL = 未填写
+        ("patient", "origin", "TEXT"),                         # 籍贯
         # the 处方 changed while the nurse had it: when, and the IV as the nurse last knew it (JSON of nurse.bottles); see nurse.changed
         ("visit", "iv_changed", "TEXT"), ("visit", "iv_was", "TEXT"),
         ("patient_disease", "therapy", "TEXT"),                # a 基础疾病's treatment before coming here; NULL = not written down

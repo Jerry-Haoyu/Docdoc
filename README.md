@@ -86,8 +86,8 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 
 ## Using the keyboard
 
-- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). **Enter twice quickly** saves and closes the 病史 window from
-  anywhere in it. With the cursor in no text box, one Enter
+- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). **Enter twice quickly** closes any window from
+  anywhere in it, saving what is in it (a 新增 window that is not filled in properly asks first). With the cursor in no text box, one Enter
   closes the 病史 window, or goes back one page if none is open. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
 - **⌘ ←** saves and goes one layer up: 病史 window → its patient → main page. **⌘ →** goes back down the same way.
 - **⌘ ↑ / ⌘ ↓**: the same patient's 病史 before / after this one. **⌥ ← / ⌥ →**: the patients in the other tabs. All can be changed in 设置, 快捷键.

@@ -67,7 +67,7 @@ def map_box(address="", lat="", lon=""):  # filled in by locate() / drawMap() in
 
 def search_box(kind, tbody, placeholder, drop=False):
     # filters the rows of <tbody id=tbody> as you type; kind: see search.SOURCES
-    # drop=True: a drug picker's (rx.picker): shows nothing while the box is empty
+    # drop=True: a drug picker's (rx.picker) or the home page's drop-down lists: shows nothing while the box is empty
     return (f'<input class=search data-kind={kind} data-tbody={tbody} {"data-drop=1" if drop else ""} placeholder="🔍 {placeholder}" '
             f'autocomplete=off oninput="filter(this)">')
 

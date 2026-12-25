@@ -82,6 +82,9 @@ dialog .tabs{box-shadow:0 -1.2em #fff}
 .tile{margin:0;display:flex;justify-content:center;align-items:center;gap:.4em;padding:1.1em;font-size:1.4em;font-weight:bold;color:inherit}
 .off{opacity:.4}
 .scroll{flex:1;overflow:auto;min-height:0;margin-top:.6em}
+/* the drug and 联合用药 searches: what they find drops over the page, so a low window doesn't squash it; .over: upwards, from the lower box */
+.drop{position:relative}.drop .scroll{position:absolute;z-index:4;top:100%;left:0;right:0;max-height:min(21em,40vh);margin:0;background:#fff;border:1px solid #9ca3af;border-radius:8px;box-shadow:0 6px 16px #0003}
+.drop.over .scroll{top:auto;bottom:100%}.drop .scroll:not(:has(tr:not([hidden]))){display:none}
 iframe{flex:1;border:0;width:100%}
 .charts{display:grid;grid-template-columns:auto 1fr;gap:2em;align-items:start}
 .pages{display:grid}.pages>*{grid-area:1/1;min-width:0}.pages>[hidden]{display:grid;visibility:hidden}  /* same height, whichever shows */

@@ -125,11 +125,11 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
     <button class=gray onclick="turn(this, 1)" title="下一页" aria-label="下一页"{" disabled" if at == 3 else ""}>&gt;</button></div></div>
 <div class=block>
   <div class=head><h3><a href="/drugs">💊 药品 ›</a></h3><button {show.format("newdrug")}>+ 新增药品</button></div>
-  {search_box("drugs", "drows", "查询药品：名字 / 厂商 / 拼音", drop=True)}
-  <div class=scroll><table><tbody id=drows>{drows}</tbody></table></div>
+  <div class=drop>{search_box("drugs", "drows", "查询药品：名字 / 厂商 / 拼音", drop=True)}
+  <div class=scroll><table><tbody id=drows>{drows}</tbody></table></div></div>
   <div class=head><h3><a href="/combos">💊💊 联合用药 ›</a></h3><button {show.format("newcombo")}>+ 新增联合模式</button></div>
-  {search_box("combos", "crows", "查询联合用药：名称 / 药品", drop=True)}
-  <div class=scroll><table><tbody id=crows>{crows}</tbody></table></div></div>
+  <div class="drop over">{search_box("combos", "crows", "查询联合用药：名称 / 药品", drop=True)}
+  <div class=scroll><table><tbody id=crows>{crows}</tbody></table></div></div></div>
 <div class=tiles><a class="block tile" href="/settings">⚙️ 设置</a><span class="block tile off" title="还没有内容">📖 文档</span></div>
 </div><div class=col>
 <div class=block>{search_box("patients", "prows", "病人：姓名 / 拼音 / 首字母 / 电话")}

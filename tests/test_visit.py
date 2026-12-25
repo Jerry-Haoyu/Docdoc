@@ -238,8 +238,9 @@ db.execute("UPDATE visit SET paid = '2026-01-01 11:00' WHERE id=?", (av,)); asse
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (av,))
 # 修改信息: basic info changed in place; an age-only birthday shows as the age again
 from emr.pages.patient import delete_visit, edit_diseases
-add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址"})
+add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址", "origin": "山东济南"})
 assert db.execute("SELECT name, sex, dob, phone, address FROM patient WHERE id = 1").fetchone() == ("王芳", "女", str(date.today().year - 30), "138", "新地址")
+assert 'name=origin size=40 value="山东济南"' in patient_page({"id": "1", "info": "1"}) and "籍贯：山东济南" in patient_page({"id": "1"})
 assert 'value="30"' in patient_page({"id": "1", "info": "1"}) and 'value="新地址"' in patient_page({"id": "1", "info": "1"})
 # 药物过敏 sits beside 基础疾病, each with its own list
 with db:

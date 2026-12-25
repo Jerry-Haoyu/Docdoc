@@ -12,8 +12,8 @@ from .nurse import HEAVY, bottles, changed
 from .rx import amount, drug_pickers, fluid_boxes, picker, row, split, ticked_drugs
 
 
-def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address, weight)
-    pid, name, sex, dob, phone, address, weight = p or (None, name, None, "", "", "", None)
+def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address, origin, weight)
+    pid, name, sex, dob, phone, address, origin, weight = p or (None, name, None, "", "", "", "", None)
     near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""  # the address map looks near the clinic
     only_age = len(dob or "") == 4  # just a birth year: show it as an age
     auto = f' data-autosave=on data-back="/p?id={pid}"' if pid else ""
@@ -26,6 +26,7 @@ def patient_form(p=None, name=""):  # 新病人 (name: from the home page's sear
                 f'<label>体重 <input class=qty name=weight type=number step=any min=0.5 max=300 value="{num(weight) if weight else ""}"> kg</label>'
                 f'<label>电话 <input name=phone type=tel value="{esc(phone or "")}"></label>'
                 f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{esc(near)}" value="{esc(address or "")}"></label>'
+                f'<label>籍贯 <input name=origin size=40 value="{esc(origin or "")}"></label>'
                 f'{map_box()}{"" if pid else "<button>创建</button>"}</form>')
 
 
@@ -34,10 +35,10 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     if "id" not in q:
         return patient_form(name=q.get("name", ""))
     pid = int(q["id"])
-    row = one("SELECT name, sex, dob, phone, address, weight FROM patient WHERE id=? AND NOT deleted", (pid,))
+    row = one("SELECT name, sex, dob, phone, address, origin, weight FROM patient WHERE id=? AND NOT deleted", (pid,))
     if "info" in q:
         return patient_form((pid, *row))
-    name, sex, dob, phone, address, weight = row
+    name, sex, dob, phone, address, origin, weight = row
     visits = db.execute("""SELECT id, created, site, note, iv_sent, iv_done, paid, pay_method,
         (SELECT group_concat(d.name, '、') FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id = visit.id),
         (SELECT group_concat(c.name, '、') FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id = visit.id), COALESCE(edited, created)
@@ -47,7 +48,7 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     delete = f'''<form method=post action=/patient/delete><input type=hidden name=id value={pid}>
         <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
     head = f'''<a class=back href="/">← 首页</a><div class=card data-patient="{esc(name)}"><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
-        性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
+        性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 籍贯：{esc(origin or "")} · 电话：{esc(phone or "")}</div>'''
     past, past_dialog = past_history(pid)
     # its own row, above the timeline: allergies are in view before anything is prescribed
     conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病", q.get("add") == "disease", int(q.get("care", 0)))}</div><div class=allergy>{choices(pid, "allergy", "药物过敏", q.get("add") == "allergy")}</div>
@@ -361,13 +362,13 @@ def add_patient(f):  # POST /patient: new, or (with id) 修改信息; a birthday
     weight = float(f["weight"]) if "weight" in f else None
     if weight is not None and not 0.5 <= weight <= 300:  # also refuses nan
         raise ValueError("体重：0.5–300 kg")
-    vals = (f["name"], f.get("sex"), dob, f.get("phone"), f.get("address"), weight)
+    vals = (f["name"], f.get("sex"), dob, f.get("phone"), f.get("address"), f.get("origin"), weight)
     with db:
         if "id" in f:
             pid = int(f["id"])
-            change("UPDATE patient SET name=?, sex=?, dob=?, phone=?, address=?, weight=? WHERE id=? AND NOT deleted", (*vals, pid))
+            change("UPDATE patient SET name=?, sex=?, dob=?, phone=?, address=?, origin=?, weight=? WHERE id=? AND NOT deleted", (*vals, pid))
         else:
-            pid = db.execute("INSERT INTO patient(name, sex, dob, phone, address, weight) VALUES(?,?,?,?,?,?)", vals).lastrowid
+            pid = db.execute("INSERT INTO patient(name, sex, dob, phone, address, origin, weight) VALUES(?,?,?,?,?,?,?)", vals).lastrowid
     return f"/p?id={pid}"
 
 

@@ -12,7 +12,7 @@ async function search(input) {
   if (n !== input.n) return;  // a newer keystroke is already being answered
   const all = picker ? [...tbody.rows] : tbody.all;
   let rows = ids ? ids.map(id => picker ? tbody.querySelector(`tr[data-drug="${id}"]`) || picker.querySelector(`tr[data-drug="${id}"]`)  // an operation added already
-    : tbody.querySelector(`tr[data-id="${id}"]`)).filter(Boolean) : picker ? [] : all;
+    : tbody.querySelector(`tr[data-id="${id}"]`)).filter(Boolean) : input.dataset.drop ? [] : all;
   input.hits = ids && rows;
   const heads = ids ? all.filter(row => row.matches('.class')) : [];  // 基础疾病 in classes: the class of the best match first
   if (heads.length) rows = [...new Set(rows.map(row => row.dataset.class))].flatMap(c => [heads.find(h => h.dataset.class === c), ...rows.filter(row => row.dataset.class === c)]);
@@ -652,18 +652,30 @@ function finish(dialog) {  // Enter in a window's last box: as its ⊗ if it sav
 for (const type of ['keydown', 'cancel']) document.addEventListener(type, e => {  // Esc closes no window (cancel: Esc pressed some other way)
   if (type === 'cancel' ? e.target.matches('dialog') : e.key === 'Escape' && !e.isComposing && document.querySelector('dialog[open]')) e.preventDefault();
 }, true);
+function closeTwice(dialog) {  // Enter twice in a window: as its last box's Enter, but one that adds something also closes empty, or (asked first) half filled in
+  const form = dialog.querySelector('form:not([data-autosave])');
+  if (!form) return finish(dialog);
+  const ticked = form.querySelector('.tick:checked'), typed = ticked || [...form.querySelectorAll('input:not([type=checkbox], [type=radio]), textarea')].some(el => el.value !== el.defaultValue);
+  if (typed && form.checkValidity() && (ticked || !form.querySelector('.pick'))) form.requestSubmit();
+  else if (!typed || confirm(LOST)) dialog.querySelector('.x').click();
+  else form.reportValidity();
+}
 let clicked = null;  // the button last pressed with the mouse: the cursor is on it only because of that
 document.addEventListener('pointerdown', e => { clicked = e.target.closest?.('button'); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Tab') clicked = null; }, true);
-let entered = 0;  // when Enter was last pressed
-document.addEventListener('keydown', e => {  // Enter twice quickly, anywhere in a 病史's window: save and close it. The first one does what it always does
+let entered = 0, enteredIn = null, sent = 0;  // when Enter was last pressed, and in which window; when a form was last sent
+document.addEventListener('submit', e => { sent = e.timeStamp; }, true);
+document.addEventListener('keydown', e => {  // Enter twice quickly, anywhere in a window: save and close it. The first one does what it always does
   if (e.key !== 'Enter' || e.repeat || e.shiftKey || e.isComposing || e.keyCode === 229) return;
-  const twice = e.timeStamp - entered < 300, top = () => [...document.querySelectorAll('dialog[open]')].pop(), dialog = top();
-  entered = twice ? 0 : e.timeStamp;
-  if (!twice || !dialog?.matches('#new, #edit')) return;
+  const twice = e.timeStamp - entered < 300, top = () => [...document.querySelectorAll('dialog[open]')].pop(), dialog = top(), first = entered, last = enteredIn;
+  const same = twice && last && (last === dialog || !last.open);  // not one that the first Enter opened
+  entered = same ? 0 : e.timeStamp;
+  enteredIn = dialog;
+  if (!same) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  Promise.resolve(choosing).then(() => { if (top() === dialog) done(dialog.querySelector('form')); });  // the drug the first one chose is in first
+  if (last !== dialog || sent >= first) return;  // the first one closed it, or sent it, already
+  Promise.resolve(choosing).then(() => { if (top() === dialog) closeTwice(dialog); });  // the drug the first one chose is in first
 }, true);
 document.addEventListener('keydown', e => {  // Enter with the cursor nowhere: ←, one page up; on the 新病人 page: 创建, on to the patient's
   if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229) return;
