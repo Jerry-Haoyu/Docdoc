@@ -26,7 +26,7 @@ assert total(8) == [1, 0, 0, 0, 0, 0, 1, 3] and portal({})  # left out, no crash
 # second page: 年龄 (5-year buckets, 100 and over together) and 性别 as shares of the patients seen in the window, each counted once
 from emr.pages.portal import people
 year = date.today().year
-db.execute("DELETE FROM visit"); db.execute("DELETE FROM patient")
+db.execute("DELETE FROM ticket"); db.execute("DELETE FROM visit"); db.execute("DELETE FROM patient")
 assert people(8).count("暂无数据") == 2  # nobody: no division by zero
 for i, (dob, sex, ago) in enumerate([(year - 30, "男", 0), (year - 30, "女", 1), (year - 31, "女", 2), (year - 120, "女", 3), (None, None, 4), (year - 50, "男", 300)], 1):
     db.execute("INSERT INTO patient(id, name, dob, sex) VALUES(?, 'x', ?, ?)", (i, dob and str(dob), sex))
@@ -36,5 +36,19 @@ html = people(8)
 assert "30–34 岁：75.0%（3 人）" in html and "100 岁及以上：25.0%（1 人）" in html and html.count(" 岁：") == 1
 assert "50–54 岁" not in html and "50–54 岁：" in people(60)  # last seen 300 days ago
 assert "男：25.0%（1 人）" in html and "女：75.0%（3 人）" in html and html.count("（4 人，另 1 人未填写）") == 2
-assert '<div class="charts people" hidden>' in portal({}) and '<div class="charts people">' in portal({"page": "2"})
+assert '<div class="charts people" hidden>' in portal({}) and '<div class="charts people">' in portal({"page": "3"}) and "<div class=charts>" in portal({"page": "2"})
+# first page: today's patients who have not paid, with the number of the day
+from emr.pages.portal import waiting
+for t in ("ticket", "visit", "patient"): db.execute(f"DELETE FROM {t}")
+today, before = f"{date.today()} 10:00", f"{date.today() - timedelta(1)} 10:00"
+for i in (1, 2, 3, 4): db.execute("INSERT INTO patient(id, name) VALUES(?, ?)", (i, "<甲>乙丙丁"[i - 1:] if i > 1 else "<甲>"))
+for p, day in ((2, today), (1, today), (2, today), (3, before)): db.execute("INSERT INTO visit(patient_id, created) VALUES(?, ?)", (p, day))
+queue = lambda: [(k, i) for k, i, *_ in waiting()]
+assert queue() == [(1, 2), (2, 1)]  # once each, in the order they came; not yesterday's
+db.execute("UPDATE visit SET paid = ? WHERE patient_id = 2 AND id = (SELECT MIN(id) FROM visit)", (today,)); assert queue() == [(1, 2), (2, 1)]  # one of two paid
+db.execute("UPDATE visit SET paid = ? WHERE patient_id = 2", (today,)); assert queue() == [(2, 1)]
+db.execute("INSERT INTO visit(patient_id, created) VALUES(4, ?)", (today,)); assert queue() == [(2, 1), (3, 4)]  # a number is never given twice
+db.execute("INSERT INTO visit(patient_id, created) VALUES(2, ?)", (today,)); assert queue() == [(1, 2), (2, 1), (3, 4)]  # back again: same number
+db.execute("UPDATE patient SET deleted = 1 WHERE id = 4"); assert queue() == [(1, 2), (2, 1)] and "&lt;甲&gt;" in portal({})
+db.execute("UPDATE ticket SET day = ?", (before[:10],)); assert queue() == [(1, 2), (2, 1)]  # another day: from 1 again
 print("ok")

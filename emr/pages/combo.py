@@ -2,7 +2,7 @@
 Each is in a group (设置 → 联合用药分类; 炎🔥 and 牙🦷 to start) and priced one of two ways, chosen in its form:
 药价合计 + 操作费 (fee), or a 自定价 (price) that covers its drugs. /combos lists them by group; the 新增联合模式 dialog
 adds one; /combo?id= edits or deletes it."""
-from ..db import UNIT_PRICE, change, combo_total, db, one
+from ..db import LINE_PRICE, change, combo_total, db, one
 from ..ui import NO_ENTER, SAVED_LEAVING, esc, num, options, page
 from .drug import new_drug_dialog
 from .rx import drug_pickers, ticked_drugs
@@ -10,7 +10,7 @@ from .rx import drug_pickers, ticked_drugs
 
 def combos():  # every combo: (id, name, its drugs, price, how it is priced, group id)
     rows = db.execute(f"""SELECT c.id, c.name, (SELECT group_concat(name, '、') FROM (SELECT x.name FROM combo_drug o JOIN drug x ON x.id = o.drug_id
-        WHERE o.combo_id = c.id ORDER BY o.rowid)), SUM({UNIT_PRICE} * cd.qty), c.price, c.fee, c.group_id FROM combo c
+        WHERE o.combo_id = c.id ORDER BY o.rowid)), SUM({LINE_PRICE.format("cd.qty")} * COALESCE(NULLIF(cd.qty, 0), 1)), c.price, c.fee, c.group_id FROM combo c
         JOIN combo_drug cd ON cd.combo_id = c.id JOIN drug d ON d.id = cd.drug_id GROUP BY c.id ORDER BY c.name""")
     return [(i, n, ds, combo_total(p, fee, drugs), "自定价" if p is not None else f"含操作费 ¥{fee:.2f}" if fee else "", g)
             for i, n, ds, drugs, p, fee, g in rows]

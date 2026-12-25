@@ -5,14 +5,15 @@ from datetime import date, datetime, timedelta
 
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, RX_LINE, SITES, STATES, UNIT_PRICE, VITALS, change, db, one, setting, state
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, change, db, fluid_color, one, setting, state
 from ..ui import BODY, NO_ENTER, SAVED, age, dose, esc, map_box, num, options, page, search_box, tag
 from .drug import new_drug_dialog
+from .nurse import bottles, changed
 from .rx import amount, drug_pickers, picker, row, split, ticked_drugs
 
 
-def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address)
-    pid, name, sex, dob, phone, address = p or (None, name, None, "", "", "")
+def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address, weight)
+    pid, name, sex, dob, phone, address, weight = p or (None, name, None, "", "", "", None)
     near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""  # the address map looks near the clinic
     only_age = len(dob or "") == 4  # just a birth year: show it as an age
     auto = f' data-autosave=on data-back="/p?id={pid}"' if pid else ""
@@ -22,6 +23,7 @@ def patient_form(p=None, name=""):  # 新病人 (name: from the home page's sear
                 f'<label>性别 <select name=sex>{options([("男", "男"), ("女", "女")], sex)}</select></label>'
                 f'<label>年龄 <input class=qty name=age{" autofocus" if name and not pid else ""} type=number min=0 max=149 value="{age(dob) if only_age else ""}"> 岁　'
                 f'或 出生日期 <input name=dob type=date value="{"" if only_age else esc(dob or "")}"></label>'
+                f'<label>体重 <input class=qty name=weight type=number step=any min=0.5 max=300 value="{num(weight) if weight else ""}"> kg</label>'
                 f'<label>电话 <input name=phone type=tel value="{esc(phone or "")}"></label>'
                 f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{esc(near)}" value="{esc(address or "")}"></label>'
                 f'{map_box()}{"" if pid else "<button>创建</button>"}</form>')
@@ -32,10 +34,10 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     if "id" not in q:
         return patient_form(name=q.get("name", ""))
     pid = int(q["id"])
-    row = one("SELECT name, sex, dob, phone, address FROM patient WHERE id=? AND NOT deleted", (pid,))
+    row = one("SELECT name, sex, dob, phone, address, weight FROM patient WHERE id=? AND NOT deleted", (pid,))
     if "info" in q:
         return patient_form((pid, *row))
-    name, sex, dob, phone, address = row
+    name, sex, dob, phone, address, weight = row
     visits = db.execute("""SELECT id, created, site, cause, note, iv_sent, iv_done, paid, pay_method,
         (SELECT group_concat(d.name, '、') FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id = visit.id),
         (SELECT group_concat(c.name, '、') FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id = visit.id), COALESCE(edited, created)
@@ -44,8 +46,8 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     now = tag(state(*visits[-1][5:8], visits[-1][-1])) if visits else ""
     delete = f'''<form method=post action=/patient/delete><input type=hidden name=id value={pid}>
         <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
-    head = f'''<a class=back href="/">← 首页</a><div class=card><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
-        性别：{esc(sex or "")} · {age(dob)}岁 · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
+    head = f'''<a class=back href="/">← 首页</a><div class=card data-patient="{esc(name)}"><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
+        性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
     past, past_dialog = past_history(pid)
     # its own row, above the timeline: allergies are in view before anything is prescribed
     conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病", q.get("add") == "disease")}</div><div class=allergy>{choices(pid, "allergy", "药物过敏", q.get("add") == "allergy")}</div>
@@ -170,13 +172,16 @@ def vitals_cards(vid, edit=False):  # what each device measured, or (edit) the d
                                           for name, drawing, cs in DEVICES) + "</div>"
 
 
-def bottle(fluid, ml):  # one drawn: all equally wide, the liquid as high as its volume, so 500ml is twice 250ml; 默认: like 250ml, dashed
+def bottle(fluid, ml):  # one drawn: all equally wide, the liquid as high as its volume, so 500ml is twice 250ml; 默认: like 250ml, dashed.
+    # The label has a bar on its left in the fluid's colour (设置)
     known = ml.endswith("ml")
-    h = int(ml[:-2] if known else 250) * .34  # 100ml: 34, just room for the two lines of text
+    liquid = int(ml[:-2] if known else 250) * .34
+    h = max(liquid, 34)  # room for the two lines of text: 50ml comes in the bottle of 100ml, half full
     mid = 32 + h / 2
     return f'''<svg viewBox="0 0 120 {h + 54:g}" role=img aria-label="{fluid} {ml}"><path d="M50 12a10 8 0 0 1 20 0" fill="none"/><rect x="44" y="12" width="32" height="8" rx="3" fill="#94a3b8"/>
-        <rect x="6" y="20" width="108" height="{h + 14:g}" rx="8" fill="#fff"{"" if known else ' stroke-dasharray="5 4"'}/><rect class=liquid x="8" y="32" width="104" height="{h:g}" rx="5" fill="#dbeafe" stroke="none"/>
-        <rect x="46" y="{h + 34:g}" width="28" height="9" rx="2" fill="#94a3b8"/><path d="M60 {h + 43:g}v11"/><text x="60" y="{mid - 4 if ml else mid + 5:g}">{fluid}</text><text x="60" y="{mid + 12:g}">{ml}</text></svg>'''
+        <rect x="6" y="20" width="108" height="{h + 14:g}" rx="8" fill="#fff"{"" if known else ' stroke-dasharray="5 4"'}/><rect class=liquid x="8" y="{32 + h - liquid:g}" width="104" height="{liquid:g}" rx="5" fill="#dbeafe" stroke="none"/>
+        <rect x="46" y="{h + 34:g}" width="28" height="9" rx="2" fill="#94a3b8"/><path d="M60 {h + 43:g}v11"/><rect x="8" y="{mid - 17:g}" width="104" height="34" fill="#fff" fill-opacity=".65" stroke="none"/>
+        <rect class=fluidbar x="7" y="{mid - 17:g}" width="6" height="34" fill="{fluid_color(fluid)}" stroke="none"/><text x="63" y="{mid - 4 if ml else mid + 5:g}">{fluid}</text><text x="63" y="{mid + 12:g}">{ml}</text></svg>'''
 
 
 def bottle_cards(vid, rxs):  # the IV as pictures, a card per bottle: its fluid written on it, its drugs underneath; dragged to swap (app.js)
@@ -197,7 +202,7 @@ def visit_card(vid):
     pid, created, site, cause, note, sent, done, paid, method, skin, edited, paid_total = one(
         "SELECT patient_id, created, site, cause, note, iv_sent, iv_done, paid, pay_method, skin, COALESCE(edited, created), paid_total FROM visit WHERE id=?", (vid,))
     s = state(sent, done, paid, edited)
-    rxs = [(esc(n) + (f" <small>{esc(m)}</small>" if m else ""), qt, u, per, fl, ml, 0 if covered else qt * price, iv, covered, b, i) for n, m, qt, price, u, per, fl, ml, iv, covered, b, i in db.execute(
+    rxs = [(esc(n) + (f" <small>{esc(m)}</small>" if m else ""), qt, u, per, fl, ml, 0 if covered else (qt or 1) * price, iv, covered, b, i) for n, m, qt, price, u, per, fl, ml, iv, covered, b, i in db.execute(
         f"""SELECT d.name, d.maker, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered, rx.bottle, d.id
         FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=?
         ORDER BY COALESCE((SELECT h.id FROM rx h WHERE h.visit_id = rx.visit_id AND h.drug_id = rx.bottle), rx.id), rx.bottle IS NOT NULL, rx.id""", (vid,))]  # the doctor's order, a shared bottle's drugs together
@@ -243,7 +248,7 @@ def refill(vid, paid):
             continue
         names.append(n)
         count, each = (round(qty / used, 6), used) if used else split(qty, per)
-        if paid and was != unit:  # 3 (g) then is not 3 (mg) now: the drug's own amount instead
+        if paid and qty and was != unit:  # 3 (g) then is not 3 (mg) now: the drug's own amount instead
             changed.append(n)
             count, each = "", per or 1
         head = first.setdefault(b or i, i)
@@ -323,13 +328,16 @@ def add_patient(f):  # POST /patient: new, or (with id) 修改信息; a birthday
         if not 0 <= int(f["age"]) < 150:
             raise ValueError("bad age")
         dob = str(date.today().year - int(f["age"]))
-    vals = (f["name"], f.get("sex"), dob, f.get("phone"), f.get("address"))
+    weight = float(f["weight"]) if "weight" in f else None
+    if weight is not None and not 0.5 <= weight <= 300:  # also refuses nan
+        raise ValueError("体重：0.5–300 kg")
+    vals = (f["name"], f.get("sex"), dob, f.get("phone"), f.get("address"), weight)
     with db:
         if "id" in f:
             pid = int(f["id"])
-            change("UPDATE patient SET name=?, sex=?, dob=?, phone=?, address=? WHERE id=? AND NOT deleted", (*vals, pid))
+            change("UPDATE patient SET name=?, sex=?, dob=?, phone=?, address=?, weight=? WHERE id=? AND NOT deleted", (*vals, pid))
         else:
-            pid = db.execute("INSERT INTO patient(name, sex, dob, phone, address) VALUES(?,?,?,?,?)", vals).lastrowid
+            pid = db.execute("INSERT INTO patient(name, sex, dob, phone, address, weight) VALUES(?,?,?,?,?,?)", vals).lastrowid
     return f"/p?id={pid}"
 
 
@@ -397,7 +405,7 @@ def when(text, now):  # the 日期 box -> visit.created; now: what it says if th
 
 
 def bill(vid):  # a paid 病史's total, at its frozen prices
-    return db.execute("""SELECT (SELECT TOTAL(qty * price) FROM rx WHERE visit_id = v.id AND NOT covered) + (SELECT TOTAL(price) FROM visit_combo
+    return db.execute("""SELECT (SELECT TOTAL(COALESCE(NULLIF(qty, 0), 1) * price) FROM rx WHERE visit_id = v.id AND NOT covered) + (SELECT TOTAL(price) FROM visit_combo
         WHERE visit_id = v.id) + (SELECT TOTAL(price) FROM op WHERE visit_id = v.id) FROM visit v WHERE id=?""", (vid,)).fetchone()[0]
 
 
@@ -419,19 +427,26 @@ def save_visit(f):
         if not paid or "rx" in f:
             before, lines, combos, ops = bill(vid), *prescription(f, vid)
             if paid:
-                old = {d: x for d, *x in db.execute("SELECT drug_id, price, unit FROM rx WHERE visit_id=?", (vid,))}
-                lines = [(d, qty, *old.get(d, (price, unit)), *rest) for d, qty, price, unit, *rest in lines]
+                old = {d: x for d, *x in db.execute("SELECT drug_id, price, unit, qty FROM rx WHERE visit_id=?", (vid,))}
+                for k, (d, qty, price, unit, *rest) in enumerate(lines):
+                    was, its, amount = old.get(d, (price, unit, qty))
+                    if (amount == 0) == (qty == 0):
+                        price = was
+                    elif qty and its != unit:  # 默认量 then, an amount now, typed in a unit there is no price for any more
+                        raise ValueError("单位已改")
+                    lines[k] = (d, qty, price, its, *rest)
             ivs = lambda: {d for d, in db.execute("SELECT d.id FROM rx JOIN drug d ON d.id = rx.drug_id WHERE visit_id=? AND d.route = 1", (vid,))}
-            tested = ivs()
+            tested, was = ivs(), bottles(vid)
             for table in ("rx", "visit_combo", "op"):
                 db.execute(f"DELETE FROM {table} WHERE visit_id=?", (vid,))
             db.executemany("""INSERT INTO rx(visit_id, drug_id, qty, price, unit, dose, fluid, fluid_ml, covered, bottle)
                 VALUES(?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
             db.executemany("INSERT INTO visit_combo VALUES(?,?,?,?)", [(vid, *x) for x in combos])
             db.executemany("INSERT INTO op(visit_id, choice_id, price) VALUES(?,?,?)", [(vid, *x) for x in ops])
+            changed(vid, was)
             if paid:
-                was = before if paid_total is None else paid_total
-                db.execute("UPDATE visit SET paid_total=? WHERE id=?", (was if abs(bill(vid) - was) >= 0.005 else None, vid))
+                due = before if paid_total is None else paid_total
+                db.execute("UPDATE visit SET paid_total=? WHERE id=?", (due if abs(bill(vid) - due) >= 0.005 else None, vid))
             elif not ivs():  # nothing left for the nurse to set up
                 db.execute("UPDATE visit SET iv_sent = NULL, skin = NULL WHERE id=? AND iv_done IS NULL", (vid,))
             elif ivs() - tested:  # 皮试 passed, but not with this drug: once more
@@ -486,7 +501,7 @@ def edit_diseases(f):  # POST /disease (基础疾病 / 药物过敏): ✕ remove
 
 def send_iv(f):  # POST /send_iv (准备静脉注射): puts the visit in the nurse queue; skin=1 (先皮试): for a 皮试 first
     with db:
-        db.execute("""UPDATE visit SET iv_sent = datetime('now', 'localtime'), skin = ? WHERE id=? AND iv_sent IS NULL AND paid IS NULL
+        db.execute("""UPDATE visit SET iv_sent = datetime('now', 'localtime'), iv_changed = NULL, iv_was = NULL, skin = ? WHERE id=? AND iv_sent IS NULL AND paid IS NULL
             AND EXISTS (SELECT 1 FROM rx JOIN drug d ON d.id = drug_id WHERE visit_id = visit.id AND d.route = 1)""", (1 if f.get("skin") == "1" else None, int(f["v"])))
     return back(int(f["v"]))
 
@@ -495,16 +510,18 @@ def swap_bottles(f):  # POST /iv/order: bottles a and b (each by its first drug'
     vid, a, b = int(f["v"]), int(f["a"]), int(f["b"])
     lines = db.execute("""SELECT rx.id, COALESCE(rx.bottle, rx.drug_id) FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id
         WHERE rx.visit_id=? AND d.route = 1 AND NOT visit.deleted ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)).fetchall()
-    bottles = {}
+    ids = {}
     for i, head in lines:
-        bottles.setdefault(head, []).append(i)
-    order = list(bottles)
+        ids.setdefault(head, []).append(i)
+    order = list(ids)
     x, y = order.index(a), order.index(b)  # ValueError: changed meanwhile, no longer a bottle of its own
     order[x], order[y] = b, a
-    new = list(zip(sorted(i for i, _ in lines), (i for head in order for i in bottles[head])))
+    new = list(zip(sorted(i for i, _ in lines), (i for head in order for i in ids[head])))
     with db:
+        was = bottles(vid)
         db.executemany("UPDATE rx SET id = -? WHERE id=?", new)  # by way of negative ids: two lines never share one
         db.execute("UPDATE rx SET id = -id WHERE id < 0")
+        changed(vid, was)
         db.execute("UPDATE visit SET edited = datetime('now', 'localtime') WHERE id=?", (vid,))
     return back(vid)
 
@@ -520,6 +537,6 @@ def pay(f):  # POST /pay: 现金结账 (method 0) or 电子结账 (method 1); se
     with db:
         if db.execute("UPDATE visit SET paid = datetime('now', 'localtime'), pay_method=? WHERE id=? AND paid IS NULL",
                       (method, int(f["v"]))).rowcount:  # freeze what was charged and written: kept whatever changes later
-            db.execute(f"""UPDATE rx SET (price, unit) = (SELECT {UNIT_PRICE}, d.unit FROM drug d WHERE d.id = rx.drug_id)
+            db.execute(f"""UPDATE rx SET (price, unit) = (SELECT {LINE_PRICE.format("rx.qty")}, d.unit FROM drug d WHERE d.id = rx.drug_id)
                 WHERE visit_id=?""", (int(f["v"]),))
     return back(int(f["v"]))

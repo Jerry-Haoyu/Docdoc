@@ -7,7 +7,7 @@ from ..ui import age, esc, num, page, search_box, tag
 from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
 from . import photo
-from .nurse import iv_queue
+from .nurse import iv_lines, iv_queue
 
 
 def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the last 7 × weeks days, today included,
@@ -78,13 +78,25 @@ def people(weeks):  # the data panel's second page: 年龄 and 性别 of the pat
              [(k, f"{x} {sexes[x] / (sexes['男'] + sexes['女'] or 1):.0%}") for k, x in enumerate("男女")], 60, len(seen) - sexes["男"] - sexes["女"])
 
 
-def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?page=2: its second page (kept when weeks changes)
+def waiting():  # the data panel's first page: today's patients who have not paid, each with their number of the day
+    with db:  # numbers from 1 every day, in the order of the day's first 病史; once given, a patient keeps it for the day
+        db.execute("""INSERT INTO ticket(day, number, patient_id) SELECT date('now', 'localtime'),
+            (SELECT COALESCE(MAX(number), 0) FROM ticket WHERE day = date('now', 'localtime')) + ROW_NUMBER() OVER (ORDER BY MIN(v.id)), v.patient_id
+            FROM visit v JOIN patient p ON p.id = v.patient_id WHERE date(v.created) = date('now', 'localtime') AND NOT v.deleted AND NOT p.deleted
+            AND v.patient_id NOT IN (SELECT patient_id FROM ticket WHERE day = date('now', 'localtime')) GROUP BY v.patient_id""")
+    return db.execute("""SELECT t.number, p.id, p.name, p.sex, p.dob, v.id, v.iv_sent, v.iv_done, v.paid, COALESCE(v.edited, v.created)
+        FROM ticket t JOIN patient p ON p.id = t.patient_id JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND paid IS NULL
+            AND NOT deleted AND date(created) = t.day ORDER BY created DESC, id DESC LIMIT 1)
+        WHERE t.day = date('now', 'localtime') AND NOT p.deleted ORDER BY t.number""").fetchall()
+
+
+def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?page=2, 3: its other pages (kept when weeks changes)
     if "weeks" in q:
         if not 1 <= int(q["weeks"]) <= 520:
             raise ValueError("近几周：1–520")
         with db:
             db.execute("INSERT OR REPLACE INTO setting VALUES('data_weeks', ?)", (str(int(q["weeks"])),))
-    weeks, second = int(setting("data_weeks") or 8), q.get("page") == "2"
+    weeks, at = int(setting("data_weeks") or 8), int(q["page"]) if q.get("page") in ("2", "3") else 1
     total_patients, total_visits = db.execute("""SELECT (SELECT COUNT(*) FROM patient WHERE NOT deleted),
         (SELECT COUNT(*) FROM visit WHERE NOT deleted)""").fetchone()
     photo.open_visit = None  # no 病史 on screen: the phone shows 请先在电脑上打开一个病史
@@ -99,14 +111,18 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
                     for i, n, m, u, used in drugs)
     crows = "".join(f'<tr data-id={i} hidden><td><a class=row href="/combo?id={i}">{esc(n)}</a><td><small>{esc(ds)}</small><td>¥{p:.2f}'
                     for i, n, ds, p, *_ in combos())
+    todays = waiting()
+    tickets = "".join(f'<a class=ticket href="/p?id={i}&v={v}"><b>{k}</b> {esc(n)} <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""}</small> {tag(state(*st))}</a>'
+                      for k, i, n, sex, dob, v, *st in todays)
     show = "onclick=\"document.getElementById('{}').showModal()\""
     return page(f'''<div class=portal><div class=col>
-<div class="block data"><h3>数据 <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
-    onchange="this.form.requestSubmit()"> 周</small><input type=hidden name=page value={2 if second else 1}></form></h3>
-  <div class=pages><div class=charts{" hidden" if second else ""}>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
-  <div class="charts people"{"" if second else " hidden"}>{people(weeks)}</div></div>
-  <div class=totals>病人总数 <b>{total_patients}</b>　病史总数 <b>{total_visits}</b>　<button class=gray onclick="turn(this)" title="上一页" aria-label="上一页"{"" if second else " disabled"}>&lt;</button>
-    <button class=gray onclick="turn(this)" title="下一页" aria-label="下一页"{" disabled" if second else ""}>&gt;</button></div></div>
+<div class="block data" data-page={at}><h3><span class=today>今日未结账 <small>{len(todays)} 人</small></span><span class=stats>数据</span> <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
+    onchange="this.form.requestSubmit()"> 周</small><input type=hidden name=page value={at}></form></h3>
+  <div class=pages><div class=queue{"" if at == 1 else " hidden"}><div>{tickets or "<small>今天没有未结账的病人</small>"}</div></div>
+  <div class=charts{"" if at == 2 else " hidden"}>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
+  <div class="charts people"{"" if at == 3 else " hidden"}>{people(weeks)}</div></div>
+  <div class=totals>病人总数 <b>{total_patients}</b>　病史总数 <b>{total_visits}</b>　<button class=gray onclick="turn(this, -1)" title="上一页" aria-label="上一页"{" disabled" if at == 1 else ""}>&lt;</button>
+    <button class=gray onclick="turn(this, 1)" title="下一页" aria-label="下一页"{" disabled" if at == 3 else ""}>&gt;</button></div></div>
 <div class=block>
   <div class=head><h3><a href="/drugs">💊 药品 ›</a></h3><button {show.format("newdrug")}>+ 新增药品</button></div>
   {search_box("drugs", "drows", "查询药品：名字 / 厂商 / 拼音", drop=True)}
@@ -124,6 +140,6 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
 
 
 def station(q):  # nurse-station block inside the portal (an iframe, so it refreshes without wiping the search boxes)
-    cards = "".join(f'<a class="card wait{" skin" if skin else ""}" target=_top href="/p?id={pid}&v={vid}"><b>{esc(n)}</b> 　{"等待皮试" if skin else "等待注射"}（已等{m}m）</a>'
-                    for vid, pid, n, m, skin in iv_queue())
+    cards = "".join(f'''<div class="card wait head{" skin" if skin else ""}"><a target=_top href="/p?id={pid}&v={vid}"><b>{esc(n)}</b> 　{"等待皮试" if skin else "等待注射"}（已等{m}m）
+        {iv_lines(vid)}</a><a target=_top href="/p?id={pid}&v={vid}&edit=1"><button>编辑</button></a></div>''' for vid, pid, n, m, skin, *_ in iv_queue())
     return page("<body class=bare>" + (cards or "<small>暂无等待注射的病人</small>"), refresh=True)

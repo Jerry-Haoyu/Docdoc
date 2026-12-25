@@ -1,27 +1,83 @@
 """Nurse side, on the nurse's phone: the IV queue (tap a card = IV set up; a red one first = 皮试 done), and 历史 (the last 15, 撤回 puts one back).
 Every tap shows a notification on the doctor's Mac."""
-import subprocess, sys
+import json, subprocess, sys
 
-from ..db import FLUIDS, RX_LINE, db
-from ..ui import dose, esc, page
+from ..db import FLUIDS, RX_LINE, db, fluid_color
+from ..ui import age, dose, esc, page
 
 
-def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patient id, name, minutes waited, 皮试 to do?)
-    return db.execute("""SELECT v.id, p.id, p.name, CAST((julianday('now', 'localtime') - julianday(v.iv_sent)) * 1440 AS INT), v.skin IS 1
+def iv_queue():  # visits sent to the nurse and not set up yet: (visit id, patient id, name, minutes waited, 皮试 to do?, sex, dob)
+    return db.execute("""SELECT v.id, p.id, p.name, CAST((julianday('now', 'localtime') - julianday(v.iv_sent)) * 1440 AS INT), v.skin IS 1, p.sex, p.dob
         FROM visit v JOIN patient p ON p.id = v.patient_id
         WHERE v.iv_sent IS NOT NULL AND v.iv_done IS NULL AND v.paid IS NULL AND NOT v.deleted AND NOT p.deleted ORDER BY v.iv_sent""").fetchall()
 
 
-def iv_lines(vid):
-    """The IV bottles of a visit, one per line: its drugs (several if they are 同瓶) + the fluid, which is shown
-    only if the doctor chose one (默认 = the nurse decides). E.g. 头孢 2g + 地塞米松 5mg + 0.9%氯化钠 250ml"""
-    bottles = {}
-    for n, m, qt, _, u, per, fl, ml, b in db.execute(f"""SELECT d.name, d.maker, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml,
+def who(pid, name, sex, dob):  # 王芳 女 34岁, and the 护士站提示 (settings) their 基础疾病 call for: 2型糖尿病 contains 糖尿病 -> 糖 in a red circle
+    marks = db.execute("""SELECT m.mark FROM choice m JOIN choice d ON d.kind = 'disease' AND instr(d.name, m.name)
+        JOIN patient_disease pd ON pd.choice_id = d.id WHERE m.kind = 'nurse_mark' AND NOT m.deleted AND pd.patient_id = ?
+        GROUP BY m.mark ORDER BY MIN(m.id)""", (pid,))
+    return f'<b>{esc(name)}</b> <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""}</small> ' + "".join(f"<span class=mark>{esc(m)}</span> " for m, in marks)
+
+
+def bottles(vid):
+    """The IV bottles of a visit, in order: [fluid, [[drug id, name, amount], ...]], several drugs if they are 同瓶; as HTML.
+    fluid is "" unless the doctor chose one (默认 = the nurse decides)."""
+    out = {}
+    for d, n, m, qt, _, u, per, fl, ml, b in db.execute(f"""SELECT d.id, d.name, d.maker, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml,
             COALESCE(rx.bottle, rx.drug_id) FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id
             WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)):  # each bottle's first drug first
-        drugs, fluid = bottles.setdefault(b, ([], (f" + {FLUIDS[fl]}" if fl is not None else "") + (f" {ml}ml" if ml else "")))
-        drugs.append(f"{esc(n)}{f'（{esc(m)}）' if m else ''} {dose(qt, u, per)}")
-    return "<br>".join(" + ".join(drugs) + fluid for drugs, fluid in bottles.values())
+        fluid = " ".join(filter(None, (FLUIDS[fl] if fl is not None else "", f"{ml}ml" if ml else "")))
+        out.setdefault(b, [fluid, []])[1].append([d, esc(n) + (f"（{esc(m)}）" if m else ""), dose(qt, u, per)])
+    return list(out.values())
+
+
+def iv_lines(vid):  # one line per bottle, a bar in its fluid's colour on the left, the fluid first: 0.9%氯化钠 250ml + 头孢 2g + 地塞米松 5mg
+    return "".join(f'<span class=iv style="--bar:{fluid_color(fluid.split(" ")[0])}">{" + ".join([fluid] * bool(fluid) + [f"{n} {amount}" for _, n, amount in drugs])}</span>'
+                   for fluid, drugs in bottles(vid))
+
+
+SHOWN = "strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime', '-10 minutes')"  # how long the nurse is told of a change
+
+
+def changed(vid, was):  # after saving a 处方, was = its bottles before: if the nurse has it, tell them, see changes()
+    if bottles(vid) != was:  # several changes before the nurse has seen one: told together
+        db.execute(f"""UPDATE visit SET iv_was = CASE WHEN iv_changed > {SHOWN} THEN iv_was ELSE ? END,
+            iv_changed = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime') WHERE id=? AND iv_sent IS NOT NULL AND paid IS NULL""", (json.dumps(was), vid))
+
+
+def difference(was, now):  # two results of bottles() -> what changed, a line each: 药品, 溶媒, 同瓶, 顺序
+    flat = lambda bs: {d: (n, amount, fluid, {x for x, *_ in drugs}) for fluid, drugs in bs for d, n, amount in drugs}
+    old, new = flat(was), flat(now)
+    kept = [d for d in old if d in new]
+    drugs = [f"加 {n} {a}" for d, (n, a, *_) in new.items() if d not in old] + [f"去掉 {n}" for d, (n, *_) in old.items() if d not in new] + \
+        [f"{new[d][0]} {old[d][1]} → {new[d][1]}" for d in kept if old[d][1] != new[d][1]]
+    fluids = []
+    for fluid, inside in now:
+        if other := next((d for d, *_ in inside if d in old and old[d][2] != fluid), None):  # once per bottle
+            fluids.append(f"{new[other][0]} {old[other][2] or '默认'} → {fluid or '默认'}")
+    return [f"{what}：{'；'.join(x)}" for what, x in (
+        ("改了药品", drugs), ("改了溶媒", fluids),
+        ("改了同瓶", ["请看新的配法"] * any(old[d][3] & {*kept} != new[d][3] & {*kept} for d in kept)),
+        ("改了顺序", ["请看新的顺序"] * (kept != [d for d in new if d in old]))) if x]
+
+
+def changes():  # at the bottom of the nurse's page: 处方 changed after they were sent; until tapped, or for 10 minutes
+    out = ""
+    for vid, name, at, was, sent in db.execute(f"""SELECT v.id, p.name, v.iv_changed, v.iv_was, v.iv_sent FROM visit v JOIN patient p ON p.id = v.patient_id
+            WHERE v.iv_changed > {SHOWN} AND v.paid IS NULL AND NOT v.deleted AND NOT p.deleted ORDER BY v.iv_changed""").fetchall():
+        now = bottles(vid)
+        what = difference(json.loads(was), now) if sent and now else ["已取消静脉注射"]
+        if what:  # not if it was changed back
+            out += f"""<button class=toast formaction=/iv/seen name=seen value="{vid} {at}"><b>医生修改了 {esc(name)} 的处方（{at[11:16]}）</b>
+                <br>{"<br>".join(what)}<br><small>点击关闭</small></button>"""
+    return f"<div class=toasts>{out}</div>" if out else ""
+
+
+def seen(f):  # POST /iv/seen: a message tapped; not if the 处方 was changed again meanwhile
+    vid, at = f["seen"].split(" ", 1)
+    with db:
+        db.execute("UPDATE visit SET iv_changed = NULL, iv_was = NULL WHERE id=? AND iv_changed=?", (int(vid), at))
+    return "/nurse"
 
 
 def skin_drugs(vid):  # the IV drugs to test, names only: the amounts come with the orange card
@@ -31,19 +87,19 @@ def skin_drugs(vid):  # the IV drugs to test, names only: the amounts come with 
 
 def nurse_page(q):
     # a red card has its own address: a double tap on it cannot also count as 配置完成
-    cards = "".join(f'''<button class="card wait skin" formaction=/iv/skin name=v value={vid}><b>{esc(name)}</b> <small>已等{mins}分钟</small>
-        <p>皮试｜{skin_drugs(vid)}</p><small>点击：皮试通过（阴性），可以配置</small></button>''' if skin else f'''<button class="card wait" name=v value={vid}><b>{esc(name)}</b> <small>已等{mins}分钟</small>
-        <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, _, name, mins, skin in iv_queue())
+    cards = "".join(f'''<button class="card wait skin" formaction=/iv/skin name=v value={vid}>{who(pid, name, sex, dob)}<small>已等{mins}分钟</small>
+        <p>皮试｜{skin_drugs(vid)}</p><small>点击：皮试通过（阴性），可以配置</small></button>''' if skin else f'''<button class="card wait" name=v value={vid}>{who(pid, name, sex, dob)}<small>已等{mins}分钟</small>
+        <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, pid, name, mins, skin, sex, dob in iv_queue())
     return page(f'''<body class=nurse><div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
-        <form method=post action=/iv><div id=live>{cards or "<div class=card>暂无等待注射的病人</div>"}</div></form>''', refresh=True, title="护士站")
+        <form method=post action=/iv><div id=live>{cards or "<div class=card>暂无等待注射的病人</div>"}{changes()}</div></form>''', refresh=True, title="护士站")
 
 
 def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
-    rows = db.execute("""SELECT v.id, p.name, v.iv_done, v.paid FROM visit v JOIN patient p ON p.id = v.patient_id
-        WHERE v.iv_done IS NOT NULL AND NOT v.deleted ORDER BY v.iv_done DESC LIMIT 15""")
-    cards = "".join(f'''<div class=card><div class=head><span><b>{esc(name)}</b> <small>{done[5:16]} 开始输液</small></span>
+    rows = db.execute("""SELECT v.id, v.iv_done, v.paid, p.id, p.name, p.sex, p.dob FROM visit v JOIN patient p ON p.id = v.patient_id
+        WHERE v.iv_done IS NOT NULL AND NOT v.deleted ORDER BY v.iv_done DESC LIMIT 15""").fetchall()
+    cards = "".join(f'''<div class=card><div class=head><span>{who(*patient)}<small>{done[5:16]} 开始输液</small></span>
         {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><p>{iv_lines(vid)}</p></div>'''
-                    for vid, name, done, paid in rows)
+                    for vid, done, paid, *patient in rows)
     return page(f'''<body class=nurse><div class=head><h2>历史</h2><a class=back href=/nurse><button class=gray>← 返回</button></a></div>
         <form method=post action=/iv/undo>{cards or "<div class=card>还没有记录</div>"}</form>''', title="护士站")
 

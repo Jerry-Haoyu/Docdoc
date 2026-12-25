@@ -86,8 +86,10 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 
 ## Using the keyboard
 
-- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds); with the cursor in no box it goes
-  back one page. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
+- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). With the cursor in no text box it
+  closes the 病史 window, or goes back one page if none is open. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
+- **⌘ ←** saves and goes to the main page; **⌘ →** there goes back to where you were. Both can be changed in 设置, 快捷键.
+- Every patient opened gets a **tab** at the top. Switching saves, and coming back opens the same window at the same place.
 - **编辑药品** and **编辑联合用药** save when you leave them. **另存为新…** makes a new one instead and leaves the old one as it was:
   open 炎1, change it, name it 炎2.
 
@@ -103,6 +105,10 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - working by keyboard: Enter from box to box, to finish, and back
 - 总量 for units that are amounts themselves (160万 × 4 = 640万)
 - 另存为新药品 / 联合用药, and editing a 联合用药 straight from a 病史
+- 体重, and tabs to keep several patients open; the shortcuts to the main page and back
+- the main page's 今日未结账: today's patients who have not paid, numbered from 1 each day
+- a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
+- 护士站: age, sex, 护士站提示 (糖, 前 …), the fluid first, and a message saying what changed when the doctor edits a sent IV
 
 ## Credits
 

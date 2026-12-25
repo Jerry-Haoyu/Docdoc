@@ -68,4 +68,33 @@ assert save_settings({"kind": "disease", "name": "痛风", "class": str(skin)}) 
 assert save_settings({"kind": "disease", "id": str(ids["哮喘"]), "class": str(skin)}) == f"/settings?add=disease&class={skin}" and tree()["皮肤"][1] == ["哮喘"]
 assert save_settings({"kind": "disease", "del": str(ids["哮喘"])}) == f"/settings?add=disease&class={skin}" and tree()["皮肤"][1] == []
 assert save_settings({"kind": "disease_class", "del": str(heart)}) == "/settings?add=disease" and tree({"add": "disease"})["未分类"] == (True, ["冠心病", "痛风", "高血压"])
+# 护士站提示: a character for a condition; the shortcuts
+from emr.pages.settings import save_keys
+save_settings({"kind": "nurse_mark", "name": "高血压", "mark": "高"}); save_settings({"kind": "nurse_mark", "name": "高血压", "mark": "压"})
+assert db.execute("SELECT mark FROM choice WHERE kind = 'nurse_mark' AND NOT deleted ORDER BY id").fetchall() == [("糖",), ("前",), ("压",)] and "高血压 → 压" in settings_page({})
+save_keys({"home": "Meta+Shift+KeyH", "back": "F2"}); assert '"home": "Meta+Shift+KeyH", "back": "F2"' in settings_page({})
+for bad in ({"home": "KeyH", "back": "F2"}, {"home": "Shift+KeyH", "back": "F2"}, {"home": "F2", "back": "F2"}, {"home": "Alt+</script>", "back": "F2"}, {"home": "Alt+KeyH"}):
+    try: save_keys(bad); raise AssertionError(bad)
+    except (ValueError, KeyError): pass
+assert '"home": "Meta+Shift+KeyH"' in settings_page({}); save_keys({"reset": "1"}); assert '"home": "Meta+ArrowLeft"' in settings_page({})
+# 体重: optional, a plausible number
+from emr.pages.patient import add_patient, patient_page
+p = add_patient({"name": "重", "weight": "3.25"}).split("=")[1]; assert "体重：3.25kg" in patient_page({"id": p}) and 'value="3.25"' in patient_page({"id": p, "info": "1"})
+for bad in ("0.4", "301", "nan", "x"):
+    try: add_patient({"id": p, "name": "重", "weight": bad}); raise AssertionError(bad)
+    except ValueError: pass
+add_patient({"id": p, "name": "重"}); assert "体重： ·" in patient_page({"id": p})
+# the IV fluids' colours: on the bottle, in the main page's 护士站 and on the nurse's phone
+from emr.pages.nurse import nurse_page
+from emr.pages.patient import save_visit, send_iv, visit_card
+from emr.pages.portal import station
+from emr.pages.settings import save_colors
+db.execute("INSERT INTO drug(id, name, unit, route) VALUES(70, '甲', 'g', 1), (71, '乙', 'g', 1)")
+v = save_visit({"id": p, "t70": "on", "n70": "1", "f70": "4", "m70": "250", "t71": "on", "n71": "1"}).split("v=")[1]; send_iv({"v": v})
+colors = lambda: [re.findall(r'(?:--bar:|class=fluidbar .*?fill=")(#\w+)', page) for page in (visit_card(v), station({}), nurse_page({}))]
+assert colors() == [["#db2777", "#9ca3af"]] * 3  # 默认: gray
+save_colors({"c4": "#123456"}); assert colors() == [["#123456", "#9ca3af"]] * 3 and 'name=c4 value="#123456"' in settings_page({}) and "name=c2" not in settings_page({})
+for bad in ({"c4": "red"}, {"c4": '#12345"'}, {"c9": "#123456"}, {}):
+    try: save_colors(bad); raise AssertionError(bad)
+    except ValueError: pass
 print("ok")

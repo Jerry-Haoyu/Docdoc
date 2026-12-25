@@ -56,7 +56,7 @@ if __name__ == "__main__":
         print("skipped: needs Google Chrome and Node.js")
     else:
         failed = []
-        parts = [threading.Thread(target=run, args=(p, failed)) for p in ("drag", "drugs", "dose", "keys", "autosave", "history", "order")]
+        parts = [threading.Thread(target=run, args=(p, failed)) for p in ("drag", "drugs", "dose", "keys", "autosave", "dates", "history", "order", "forms", "tabs")]
         for t in parts: t.start()
         for t in parts: t.join()
         assert not failed, "\n".join(failed)

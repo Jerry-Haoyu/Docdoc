@@ -47,4 +47,31 @@ save_visit({**two, "n1": "3"}); assert skin() == (2, 0)  # another amount, or on
 save_visit({**two, "t4": "on", "n4": "1"}); assert skin() == (1, 0) and "<p>皮试｜头孢（&lt;厂&gt;）、地塞米松、新加</p>" in nurse.nurse_page({})
 save_visit({"id": "1", "v": str(v), "t3": "on", "n3": "6"}); assert skin() == (None, 0) and v not in queue()
 save_visit(two); assert v not in queue() and "先皮试" in visit_card(v)  # to be sent again
+# age, sex, and 护士站提示 by what the name of a 基础疾病 contains, each once
+with db:
+    db.execute("UPDATE patient SET sex = '女', dob = '1980' WHERE id = 1")
+    db.execute("INSERT INTO choice(id, kind, name) VALUES(50, 'disease', '2型糖尿病'), (51, 'disease', '糖尿病足'), (52, 'disease', '高血压'), (53, 'allergy', '前列腺炎')")
+    db.executemany("INSERT INTO patient_disease VALUES(1, ?)", [(50,), (51,), (52,), (53,)])
+from datetime import date
+nurse.iv_undo({"v": "1"}); send_iv({"v": str(v)}); page = nurse.nurse_page({})
+assert f"女 {date.today().year - 1980}岁" in page and page.count("<span class=mark>糖</span>") == 1 + (v in queue()) and "<span class=mark>前" not in page
+assert "<span class=mark>糖</span>" in nurse.history_page({})
+# a sent 处方 changed: the nurse is told what, once, until tapped or for 10 minutes
+from emr.pages.patient import swap_bottles
+toast = lambda: re.sub("<[^>]*>", "|", nurse.nurse_page({}).partition("<div class=toasts>")[2])
+at = lambda: db.execute("SELECT iv_changed FROM visit WHERE id=?", (v,)).fetchone()[0]
+import re
+assert v in queue() and not toast()
+save_visit({**two, "note3": "只改诊断"}); assert at() is None and not toast()
+save_visit({**two, "n1": "3"}); assert "改了药品：头孢（&lt;厂&gt;） 2g → 3g" in toast() and "顺序" not in toast() and "溶媒" not in toast()
+import time
+first = at(); time.sleep(.01); save_visit({**two, "n1": "3", "f1": "0", "m1": "250"}); assert "2g → 3g" in toast() and "改了溶媒：头孢（&lt;厂&gt;） 默认 → 0.9%氯化钠 250ml" in toast()  # both, told together
+nurse.seen({"seen": f"{v} {first}"}); assert toast()  # changed again since that message
+nurse.seen({"seen": f"{v} {at()}"}); assert not toast()
+swap_bottles({"v": str(v), "a": "1", "b": "2"}); assert "改了顺序" in toast() and "改了药品" not in toast()
+swap_bottles({"v": str(v), "a": "1", "b": "2"}); assert not toast()  # back as it was: nothing to tell
+swap_bottles({"v": str(v), "a": "1", "b": "2"}); db.execute("UPDATE visit SET iv_changed = strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime', '-601 seconds') WHERE id=?", (v,)); assert not toast()
+save_visit({**two, "b2": "1", "t4": "on", "n4": "1"}); assert all(x in toast() for x in ("加 新加 1g", "改了同瓶", "3g → 2g"))
+save_visit({"id": "1", "v": str(v), "t4": "on", "n4": "1"}); assert "去掉 头孢" in toast()
+save_visit({"id": "1", "v": str(v), "t3": "on", "n3": "6"}); assert "已取消静脉注射" in toast() and v not in queue()
 print("ok")

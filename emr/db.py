@@ -16,8 +16,9 @@ CAUSE_ICONS = {"感染性": "🦠", "损伤与中毒": "🩹", "肿瘤": "🧬",
 ROUTES = ["口服", "静脉注射", "外用"]  # drug.route = index here
 FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠", "5%葡萄糖氯化钠"]  # rx.fluid = index here: only add at the end
 OLD_FLUIDS = {2, 3}  # no longer offered; a 处方 or 联合用药 that has one keeps it
+FLUID_COLORS = ["#2563eb", "#16a34a", "#ca8a04", "#0891b2", "#db2777"]  # one per FLUIDS, until 设置 says otherwise
 HISTORY = ["药物史", "过往病史", "家族史", "手术史"]  # a patient's 其他病史: patient_history.kind
-FLUID_ML = [100, 250, 500]
+FLUID_ML = [50, 100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
 # visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
 VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("spo2", "血氧饱和度", "%", 1, 50, 100), ("pulse", "脉搏", "次/分", 1, 20, 250),
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS drug(
     deleted INTEGER NOT NULL DEFAULT 0);  -- deleted drugs are hidden but kept, so old prescriptions still name them
 CREATE TABLE IF NOT EXISTS choice(      -- the lists edited on the settings page
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL,  -- 'disease' (基础疾病), 'allergy' (药物过敏), 'surgery' (简单普通外科手术),
-                                                  -- 'combo_group' (联合用药分类), 'disease_class' (基础疾病分类)
+                                                  -- 'combo_group' (联合用药分类), 'disease_class' (基础疾病分类), 'nurse_mark' (护士站提示)
     name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS patient_disease(  -- a patient's 基础疾病 and 药物过敏 (choices of kind 'disease' / 'allergy')
     patient_id INTEGER NOT NULL REFERENCES patient, choice_id INTEGER NOT NULL REFERENCES choice,
@@ -58,6 +59,9 @@ CREATE TABLE IF NOT EXISTS rx(          -- one drug in a visit; an IV line iff t
 CREATE TABLE IF NOT EXISTS photo(       -- pictures from the doctor's phone, e.g. records from another hospital
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit,
     created TEXT NOT NULL DEFAULT (datetime('now', 'localtime')), mime TEXT NOT NULL, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS ticket(      -- the number a patient has on a day, from 1 (portal.waiting)
+    day TEXT NOT NULL, number INTEGER NOT NULL, patient_id INTEGER NOT NULL REFERENCES patient,
+    PRIMARY KEY (day, number), UNIQUE (day, patient_id));
 CREATE TABLE IF NOT EXISTS setting(     -- single values from the settings page, e.g. the clinic's address
     key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS combo(       -- 联合用药: a named set of drugs, prescribed with one tick (e.g. 炎1)
@@ -97,6 +101,10 @@ for table, column, decl in [
         ("visit", "skin", "INTEGER"),                          # 皮试 before the IV: NULL = not asked for, 1 = to do, 2 = done
         ("visit", "edited", "TEXT"),                           # last saved change; NULL = not since it was created
         ("visit", "paid_total", "REAL"),                       # what was paid, once a paid 处方 was changed to another total; else NULL
+        ("patient", "weight", "REAL"),                         # kg; NULL = 未填写
+        # the 处方 changed while the nurse had it: when, and the IV as the nurse last knew it (JSON of nurse.bottles); see nurse.changed
+        ("visit", "iv_changed", "TEXT"), ("visit", "iv_was", "TEXT"),
+        ("choice", "mark", "TEXT"),                            # 'nurse_mark': the character shown to the nurse
         ("choice", "class_id", "INTEGER REFERENCES choice"),   # a 基础疾病's class, a 'disease_class' choice; NULL = 未分类
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
@@ -123,6 +131,8 @@ for table, column, decl in [
 # What one unit (g, 粒) of drug d costs, as SQL: its price is for 单位剂量 × 默认单位数; one left empty counts as 1
 PACK = "(COALESCE(NULLIF(d.dose, 0), 1) * COALESCE(NULLIF(d.count, 0), 1))"
 UNIT_PRICE = f"(d.price / {PACK})"
+# A line's qty 0 = 默认量: the amount was left open. It costs what the drug's price is for, one 默认总量, and that is then the line's price
+LINE_PRICE = f"(CASE {{}} WHEN 0 THEN d.price ELSE {UNIT_PRICE} END)"  # {}: the line's qty column
 if db.execute("PRAGMA user_version").fetchone()[0] < 1:
     with db:  # once: prices used to be per unit; now for 单位剂量 × 默认单位数, so every bill stays what it was
         db.execute("BEGIN")  # prices and the mark that they are done together, or neither
@@ -143,6 +153,8 @@ if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'patient_history'").
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
     db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
         WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")
+    db.execute("""INSERT INTO choice(kind, name, mark) SELECT 'nurse_mark', n, m FROM (SELECT '糖尿病' n, '糖' m UNION ALL SELECT '前列腺炎', '前')
+        WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'nurse_mark')""")
 
 
 def one(sql, args):  # the row asked for; KeyError (-> 400) if there is none
@@ -162,9 +174,13 @@ def setting(key):  # "" if never set
     return row[0] if row else ""
 
 
+def fluid_color(name):  # of the bar beside an IV fluid's name, for doctor and nurse; gray: left to the nurse
+    return setting(f"fluid_color_{FLUIDS.index(name)}") or FLUID_COLORS[FLUIDS.index(name)] if name in FLUIDS else "#9ca3af"
+
+
 # A prescription line's price per unit, unit and 单位剂量, as SQL over rx, drug d and visit: the drug's current price and unit
 # until the visit is paid (a price or unit set after prescribing counts), then the copies pay() froze in rx.
-RX_LINE = f"""CASE WHEN visit.paid IS NULL THEN {UNIT_PRICE} ELSE rx.price END,
+RX_LINE = f"""CASE WHEN visit.paid IS NULL THEN {LINE_PRICE.format("rx.qty")} ELSE rx.price END,
     CASE WHEN visit.paid IS NULL THEN d.unit ELSE COALESCE(rx.unit, d.unit) END, rx.dose"""
 
 

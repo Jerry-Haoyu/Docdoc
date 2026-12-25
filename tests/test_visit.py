@@ -48,7 +48,9 @@ assert db.execute("SELECT COUNT(*) FROM visit").fetchone() == (1,)  # failed sav
 # 规格: the quantity counts units (支), shown with what they hold. Until paid a line follows the drug (a unit or 规格 changed
 # from inside the 病史 shows at once); paying freezes it, so a paid 病史 never changes
 from emr.pages.drug import save_defaults, save_drug, drug_row_page
-from emr.pages.nurse import iv_lines
+import re
+from emr.pages import nurse
+iv_lines = lambda v: "<br>".join(re.findall(r'<span class=iv style="--bar:#\w{6}">(.*?)</span>', nurse.iv_lines(v)))  # without the colours
 from emr.pages.patient import patient_page
 save_drug({"name": "头孢呋辛", "route": "静脉注射", "unit": "g", "price": "8"})
 cef = db.execute("SELECT id FROM drug WHERE name = '头孢呋辛'").fetchone()[0]
@@ -116,8 +118,7 @@ bv = int(save_visit({"id": "1", "t1": "on", "n1": "2", "f1": "0", "m1": "250",
                      "t33": "on", "n33": "1", "f33": "1", "m33": "100"}).split("v=")[1])
 assert db.execute("SELECT drug_id, fluid, fluid_ml, bottle FROM rx WHERE visit_id=? ORDER BY drug_id", (bv,)).fetchall() == \
     [(1, 0, 250, None), (31, 0, 250, 1), (32, 0, 250, 1), (33, 1, 100, None)]
-from emr.pages.nurse import iv_lines
-assert iv_lines(bv) == "头孢 2g + 地塞米松 5mg + 维生素C 1g + 0.9%氯化钠 250ml<br>利巴韦林 1支 + 5%葡萄糖 100ml"  # one line per bottle
+assert iv_lines(bv) == "0.9%氯化钠 250ml + 头孢 2g + 地塞米松 5mg + 维生素C 1g<br>5%葡萄糖 100ml + 利巴韦林 1支"  # one line per bottle
 cardb = visit_card(bv)
 assert "<tr><td>头孢<td>2g<td>0.9%氯化钠<td>250ml" in cardb and "<tr><td>↳ 地塞米松<td>5mg<td colspan=2><small>↑ 同瓶</small>" in cardb
 html = patient_page({"id": "1", "v": str(bv), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: still together
@@ -371,12 +372,11 @@ assert preview("主诉：咳嗽\n诊断：上感\n体格检查：咽红") == "�
 assert preview("主诉：咳嗽\n\n体格检查：\n\n诊断：") == "主诉：咳嗽 体格检查： 诊断：" and preview("随便写的") == "随便写的" and preview("") == ""
 # a 处方 keeps the order of the form; fluids no longer offered stay readable, and selected where they were chosen
 from emr.db import FLUIDS
-from emr.pages.nurse import iv_lines
 with db:
     db.execute("INSERT INTO drug(id, name, unit, route, price) VALUES(90, '甲', 'g', 1, 1), (91, '乙', 'g', 1, 1), (92, '丙', 'g', 1, 1)")
     db.execute("INSERT INTO patient(id, name) VALUES(90, '序')")
 v90 = int(save_visit({"id": "90", "t92": "on", "n92": "1", "f92": "2", "t90": "on", "n90": "1", "b90": "92", "t91": "on", "n91": "1", "f91": "4"}).split("v=")[1])
-assert iv_lines(v90) == "丙 1g + 甲 1g + 10%葡萄糖<br>乙 1g + 5%葡萄糖氯化钠"
+assert iv_lines(v90) == "10%葡萄糖 + 丙 1g + 甲 1g<br>5%葡萄糖氯化钠 + 乙 1g"
 card = visit_card(v90); assert card.index("丙") < card.index("甲") < card.index("乙")
 assert FLUIDS[:4] == ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠"]  # stored by number: never renumbered
 from emr.pages.rx import drug_row
@@ -390,7 +390,7 @@ assert cards() == [first, second]
 total = lambda: db.execute("SELECT COUNT(*), SUM(qty), MIN(id) > 0 FROM rx").fetchone()
 before = total()
 assert swap_bottles({"v": str(v91), "a": "92", "b": "91"}) == f"/p?id=90&v={v91}" and cards() == [second, first] and total() == before
-assert iv_lines(v91) == "乙 1g<br>丙 1g + 甲 1g + 5%葡萄糖 250ml" and "<svg" not in iv_lines(v91)
+assert iv_lines(v91) == "乙 1g<br>5%葡萄糖 250ml + 丙 1g + 甲 1g" and "<svg" not in iv_lines(v91)
 assert [d for d, in db.execute("SELECT drug_id FROM rx WHERE visit_id=? ORDER BY id", (v91,))] == [91, 92, 2, 90]
 for a, b in (("90", "91"), ("2", "91"), ("999", "91")):  # in another's bottle / not an IV / not there
     try:
@@ -402,7 +402,7 @@ assert cards() == [second, first]
 # bottles: the liquid is as high as its volume; one left to the nurse (默认) is dashed
 from emr.pages.patient import bottle
 high = lambda ml: float(re.search(r'class=liquid .*? height="([\d.]+)"', bottle("5%葡萄糖", ml))[1])
-assert high("500ml") == 2 * high("250ml") == 5 * high("100ml") and "dasharray" in bottle("默认", "") and "dasharray" not in bottle("5%葡萄糖", "250ml")
+assert high("500ml") == 2 * high("250ml") == 5 * high("100ml") == 10 * high("50ml") and "dasharray" in bottle("默认", "") and "dasharray" not in bottle("5%葡萄糖", "250ml")
 # an age goes up with the years: only the birth year is stored, also after 修改信息 is saved next year
 from unittest.mock import patch
 class NextYear(date):
@@ -415,4 +415,25 @@ with patch("emr.ui.date", NextYear), patch("emr.pages.patient.date", NextYear):
     add_patient({"id": aged, "name": "龄", "age": "31"})
     assert "· 31岁 ·" in patient_page({"id": aged})
 assert "· 30岁 ·" in patient_page({"id": aged})
+# 默认量: a drug without an amount, charged as one 默认总量 (what its price is for)
+from emr.pages.combo import combos, save_combo
+from emr.pages.rx import drug_pickers
+with db: db.execute("INSERT INTO drug(id, name, unit, route, price, dose, count) VALUES(95, '开', 'g', 1, 30, 0.5, 6), (96, '定', 'g', 1, 8, NULL, NULL)")
+o = int(save_visit({"id": "90", "t95": "on", "u95": "1", "t96": "on", "n96": "2"}).split("v=")[1])
+line = lambda: db.execute("SELECT qty, price FROM rx WHERE visit_id=? AND drug_id = 95", (o,)).fetchone()
+assert line() == (0, 30) and "<td>默认量" in visit_card(o) and "现金结账 ¥46.00" in visit_card(o) and iv_lines(o) == "开 默认量<br>定 2g"
+assert re.search(r"name=u95 [^>]*checked", patient_page({"id": "90", "v": str(o), "edit": "1"})) and not re.search(r"name=u96 [^>]*checked", patient_page({"id": "90", "v": str(o), "edit": "1"}))
+assert "[95, 0.0, 0.5, null, null, null]" in patient_page({"id": "90"}).replace("[95, 0,", "[95, 0.0,")  # 使用上次相同处方
+db.execute("UPDATE drug SET price = 36 WHERE id = 95"); assert "¥52.00" in visit_card(o)  # follows the price until paid ...
+pay({"v": str(o), "method": "0"}); db.execute("UPDATE drug SET price = 99 WHERE id = 95"); assert line() == (0, 36) and "已结账（现金）¥52.00" in visit_card(o)  # ... then not
+save_visit({"id": "90", "v": str(o), "rx": "1", "t95": "on", "u95": "1", "t96": "on", "n96": "2"}); assert line() == (0, 36) and "修改后合计" not in visit_card(o)
+save_visit({"id": "90", "v": str(o), "rx": "1", "t95": "on", "n95": "2", "t96": "on", "n96": "2"}); assert line() == (1, 33) and "修改后合计 ¥49.00" in visit_card(o)  # 1g at today's price
+save_combo({"name": "开方", "t95": "on", "u95": "1", "t96": "on", "n96": "1"}); assert [x[3] for x in combos() if x[1] == "开方"] == [107]
+assert "开 默认量" in drug_pickers("x", {}, combos=True)
+for bad in ({"t95": "on"}, {"t95": "on", "n95": "0"}):  # neither an amount nor 默认
+    try:
+        save_visit({"id": "90", **bad})
+        raise AssertionError(bad)
+    except (KeyError, ValueError):
+        pass
 print("ok")

@@ -1,9 +1,14 @@
 """Settings page: the clinic's address (new patients' addresses are looked up near it), and the fixed lists the doctor
-picks from (基础疾病 and its classes, 药物过敏, 简单普通外科手术, 联合用药分类)."""
-from ..db import change, db, one, setting
-from ..ui import SAVED, esc, map_box, options, page
+picks from (基础疾病 and its classes, 药物过敏, 简单普通外科手术, 联合用药分类, 护士站提示), the IV fluids' colours and the shortcuts."""
+import re
 
-KINDS = {"disease_class": "基础疾病分类", "disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类"}
+from ..db import FLUIDS, OLD_FLUIDS, change, db, fluid_color, one, setting
+from ..ui import KEYS, SAVED, esc, map_box, options, page
+
+KINDS = {"disease_class": "基础疾病分类", "disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类", "nurse_mark": "护士站提示"}
+
+MARK = '<input name=mark required maxlength=2 size=4 placeholder="显示">'
+MARK_HELP = "<p><small>病人的基础疾病名称里有这些字时，护士站在姓名旁用红圈显示：如 糖尿病 → 糖（2型糖尿病也算）</small></p>"
 
 
 def settings_page(q):  # GET /settings [?add=kind &class=: after a change, ready for the next one there]
@@ -11,7 +16,7 @@ def settings_page(q):  # GET /settings [?add=kind &class=: after a change, ready
 
     def new(kind, cls="", focus=False):  # the box that adds one
         return f'''<form method=post action=/settings><input type=hidden name=kind value={kind}>{f"<input type=hidden name=class value={cls}>" if cls else ""}
-            <input name=name required{" autofocus" if focus else ""} placeholder="新增{KINDS[kind]}，回车添加" size=30></form>'''
+            <input name=name required{" autofocus" if focus else ""} placeholder="新增{KINDS[kind]}，回车添加" size=30>{MARK if kind == 'nurse_mark' else ''}</form>'''
 
     def items(kind, rows, box=lambda: ""):
         return "<ul>" + "".join(f'''<li><form class=inline method=post action=/settings><input type=hidden name=kind value={kind}><input type=hidden name=id value={i}>
@@ -21,14 +26,20 @@ def settings_page(q):  # GET /settings [?add=kind &class=: after a change, ready
         if kind == "disease_class":
             cards += f"<div class=card><h3>基础疾病</h3>{disease_tree(q, new, items)}{new(kind)}</div>"
         elif kind != "disease":
-            rows = db.execute("SELECT id, name FROM choice WHERE kind=? AND NOT deleted ORDER BY name", (kind,))
-            cards += f"<div class=card><h3>{title}</h3>{new(kind, focus=add == kind)}{items(kind, rows)}</div>"
+            rows = db.execute("SELECT id, name || COALESCE(' → ' || mark, '') FROM choice WHERE kind=? AND NOT deleted ORDER BY name", (kind,))
+            cards += f"<div class=card><h3>{title}</h3>{MARK_HELP if kind == 'nurse_mark' else ''}{new(kind, focus=add == kind)}{items(kind, rows)}</div>"
     clinic = f'''<form class=card method=post action=/settings/clinic data-autosave=on data-back="/"><h3>医院地址 {SAVED}</h3>
         <input name=address size=40 value="{esc(setting("clinic_address"))}" onchange="locate(this)" placeholder="如：北京市朝阳区建国路">
         <input type=hidden name=lat value="{esc(setting("clinic_lat"))}"><input type=hidden name=lon value="{esc(setting("clinic_lon"))}">
         {map_box(setting("clinic_address"), setting("clinic_lat"), setting("clinic_lon"))}
         <small>新病人的住址会在医院附近（约 30 公里内）的地图上查找</small></form>'''
-    return page('<a class=back href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + cards)
+    colors = f'''<form class=card method=post action=/settings/colors data-autosave=on><h3>输液溶媒颜色 {SAVED}</h3>{"".join(
+        f'<label><input type=color name=c{i} value="{fluid_color(x)}"> {x}</label>' for i, x in enumerate(FLUIDS) if i not in OLD_FLUIDS)}
+        <small>病史里的输液瓶、首页的护士站和护士手机上，溶媒左边的竖条用这个颜色</small></form>'''
+    boxes = "".join(f'<label>{what} <input class=keybox data-key={k} readonly><input type=hidden name={k}></label>' for k, (what, _) in KEYS.items())
+    keys = f'''<form class=card method=post action=/settings/keys><h3>⌨ 快捷键</h3>{boxes}<small class=said>点一下框，再按新的快捷键，即保存。要带 ⌘、⌃ 或 ⌥（或用 F1–F12）。
+        ⌘空格、⌘Tab、⌘Q、⌘W、⌘T、⌘N 被系统或浏览器占用，不能用</small><p><button class=gray name=reset value=1>恢复默认</button></p></form>'''
+    return page('<a class=back href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + colors + keys + cards)
 
 
 def disease_tree(q, new, items):  # each class opens to its diseases, a box to add one there, and a list to move one elsewhere; 未分类 last
@@ -60,6 +71,28 @@ def save_clinic(f):  # POST /settings/clinic: the address, and where the map fou
     return "/settings"
 
 
+def save_colors(f):  # POST /settings/colors: c<index in FLUIDS> = #rrggbb
+    colors = {int(k[1:]): x for k, x in f.items() if re.fullmatch(r"c[0-9]", k)}
+    if not colors or max(colors) >= len(FLUIDS) or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", x) for x in colors.values()):
+        raise ValueError("颜色：#rrggbb")
+    with db:
+        db.executemany("INSERT OR REPLACE INTO setting VALUES(?,?)", [(f"fluid_color_{i}", x) for i, x in colors.items()])
+    return "/settings"
+
+
+def save_keys(f):  # POST /settings/keys: home / back, e.g. Meta+ArrowLeft; or reset
+    keys = {} if "reset" in f else {k: f[k] for k in KEYS}
+    for x in keys.values():
+        if not re.fullmatch(r"(?=(Meta|Control|Alt)\+|(Shift\+)?F\d)(Meta\+)?(Control\+)?(Alt\+)?(Shift\+)?[A-Z][A-Za-z0-9]{1,20}", x):
+            raise ValueError("快捷键要带 ⌘、⌃ 或 ⌥")
+    if len(set(keys.values())) < len(keys):
+        raise ValueError("两个快捷键不能相同")
+    with db:
+        db.execute("DELETE FROM setting WHERE key IN ('key_home', 'key_back')")
+        db.executemany("INSERT INTO setting VALUES(?,?)", [("key_" + k, x) for k, x in keys.items()])
+    return "/settings"
+
+
 def save_settings(f):  # POST /settings: ✕ hides an entry (patients who have it keep it), ⊕ adds one; with id: a 基础疾病 was moved to another class.
     # 基础疾病 and classes: back to the class concerned, open
     if f["kind"] not in KINDS:
@@ -80,8 +113,13 @@ def save_settings(f):  # POST /settings: ✕ hides an entry (patients who have i
         kind, name = f["kind"], f["name"].strip()
         if not name:
             raise ValueError("名字是空的")
+        mark = f["mark"].strip() if kind == "nurse_mark" else None
+        if mark is not None and not 1 <= len(mark) <= 2:
+            raise ValueError("显示：一两个字")
         db.execute("""INSERT INTO choice(kind, name, class_id) SELECT ?1, ?2, ?3
             WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = ?1 AND name = ?2 AND NOT deleted)""", (kind, name, cls))
+        if mark:
+            db.execute("UPDATE choice SET mark=? WHERE kind=? AND name=? AND NOT deleted", (mark, kind, name))
         i, now = one("SELECT id, class_id FROM choice WHERE kind=? AND name=? AND NOT deleted", (kind, name))
         if kind == "disease_class":
             return tree(i)

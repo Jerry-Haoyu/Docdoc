@@ -1,9 +1,9 @@
 """Shared HTML: the page wrapper and small formatters. What the browser gets as-is (CSS, script, drawing) is in assets/."""
-import html, re
+import html, json, re
 from datetime import date
 from pathlib import Path
 
-from .db import STATES
+from .db import STATES, setting
 
 esc = html.escape
 ASSETS = Path(__file__).parent.parent / "assets"
@@ -47,6 +47,8 @@ def measured(unit, per=None):
 
 
 def dose(qty, unit, per=None):  # 总量 2.25g; counted in 单位剂量 (per): 0.75g × 3 = 2.25g
+    if not qty:
+        return "默认量"
     each, per, unit = measured(unit, per)
     qty, u = qty * each, esc(unit)
     return (f"{num(per)}{u} × {num(qty / per)} = " if per else "") + f"{num(qty)}{u}"
@@ -69,10 +71,14 @@ def search_box(kind, tbody, placeholder, drop=False):
             f'autocomplete=off oninput="filter(this)">')
 
 
+# The doctor's shortcuts (设置, 快捷键), as pressed() in app.js names keys: the main page, and back to where one was
+KEYS = {"home": ("回到首页", "Meta+ArrowLeft"), "back": ("从首页回到刚才的页面", "Meta+ArrowRight")}
+
+
 def page(body, refresh=False, title="小诊所"):
     # title is also the icon name when the page is added to an iPhone's Home Screen,
     # and "web-app-capable" makes it open full-screen from there, without Safari's bars
     # refresh=True: the page keeps itself up to date, see live() in app.js
     return f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{title}</title>' \
            f'<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="{title}">' \
-           f'<style>{CSS}</style><script>{JS}{"; live()" if refresh else ""}</script>{body}'
+           f'<style>{CSS}</style><script>const KEYS = {json.dumps({k: setting("key_" + k) or default for k, (_, default) in KEYS.items()})};{JS}{"; live()" if refresh else ""}</script>{body}'

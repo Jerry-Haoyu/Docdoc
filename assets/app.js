@@ -15,10 +15,12 @@ async function search(input) {
   const heads = ids ? tbody.all.filter(row => row.matches('.class')) : [];  // 基础疾病 in classes: the class of the best match first
   if (heads.length) rows = [...new Set(rows.map(row => row.dataset.class))].flatMap(c => [heads.find(h => h.dataset.class === c), ...rows.filter(row => row.dataset.class === c)]);
   const best = ids && rows.find(row => row.dataset.id);
-  const kept = [...tbody.rows].filter(row => row.querySelector('.tick:checked'));  // ticked rows stay, on top, in their order
+  const kept = [...tbody.rows].filter(row => row.querySelector('.tick:checked'));  // ticked rows stay, under what was found, in their order
   rows = rows.filter(row => !kept.includes(row));
   for (const row of tbody.all) row.hidden = true;
-  for (const row of [...kept, ...rows]) { row.hidden = false; tbody.append(row); }
+  for (const row of [...rows, ...kept]) { row.hidden = false; tbody.append(row); }
+  tbody.found = new Set(rows);
+  if (ids && kept.length) tbody.closest('.scroll').scrollTop = 0;
   seatAll(tbody);  // a shared bottle stays together
   mark(input, best);
 }
@@ -65,6 +67,8 @@ const searchOf = row => document.querySelector(`.search[data-tbody="${row.parent
 function chosen(row, next) {  // next: put the cursor in the search box too
   const input = searchOf(row);
   if (!input) return;
+  // just found and ticked: now the last of the ticked ones, by moving those above it
+  if (row.parentNode.found?.delete(row) && !row.dataset.bottle) row.before(...[...row.parentNode.rows].filter(r => r !== row && r.querySelector('.tick:checked')));
   mark(input, null);
   if (input.value) {
     input.value = '';
@@ -89,7 +93,7 @@ function openDrug(button, prefix, route) {
   dialog.showModal();
   form.elements[form.elements.name.value ? 'maker' : 'name'].focus();
 }
-function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page), ticked, on top of the picker for its 种类
+function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page), ticked, the last in the picker for its 种类
   const kind = {口服: 'oral', 静脉注射: 'iv', 外用: 'ext'}[route], id = html.match(/data-id=(\d+)/)[1];
   let mine;
   for (const tbody of document.querySelectorAll(`tbody[id$="${kind}"]`)) {  // 新增病史 and 修改病史 can both be on the page
@@ -103,7 +107,7 @@ function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_
     if (tbody.id === prefix + kind) {
       mine = row;
       row.hidden = false;
-      tbody.prepend(row);
+      tbody.append(row);
       chosen(row);
       if (!box().checked) { box().checked = true; tick(box()); }
     } else if (isNew) {  // there it can only be searched for
@@ -343,13 +347,14 @@ function editDrug(name) {
   document.body.append(dialog);
   dialog.showModal();
 }
-// Home page, 数据: < and > swap its two pages
-function turn(button) {
-  const data = button.closest('.data');
-  for (const el of data.querySelectorAll('.pages > *')) el.hidden = !el.hidden;
-  for (const b of data.querySelectorAll('.totals button')) b.disabled = !b.disabled;
-  const page = data.querySelector('[name=page]');  // changing 周 stays on this page
-  page.value = 3 - page.value;
+// Home page: < and > turn the pages of its first block: 今日未结账, and two of 数据
+function turn(button, by) {
+  const data = button.closest('.data'), pages = [...data.querySelectorAll('.pages > *')], [prev, next] = data.querySelectorAll('.totals button');
+  const at = data.dataset.page = +data.dataset.page + by;
+  pages.forEach((el, i) => el.hidden = i !== at - 1);
+  prev.disabled = at === 1;
+  next.disabled = at === pages.length;
+  data.querySelector('[name=page]').value = at;  // changing 周 stays on this page
 }
 // Thin text boxes (.grow) as high as their text: while typing, and when they come into view or change width
 function grow(box) {
@@ -435,7 +440,7 @@ async function done(form) {
   if (form.leaving) return;
   form.leaving = true;
   const dialog = form.closest('dialog'), ok = await save(form);
-  if (!ok && !confirm('还有修改没有保存。\n\n确定：放弃这些修改　取消：回去继续填')) {
+  if (!ok && !confirm(LOST)) {
     form.leaving = false;
     if (dialog && !dialog.open) dialog.showModal();
     form.reportValidity();
@@ -494,8 +499,20 @@ function finish(dialog) {  // Enter in a window's last box: as its ⊗ if it sav
 for (const type of ['keydown', 'cancel']) document.addEventListener(type, e => {  // Esc closes no window (cancel: Esc pressed some other way)
   if (type === 'cancel' ? e.target.matches('dialog') : e.key === 'Escape' && !e.isComposing && document.querySelector('dialog[open]')) e.preventDefault();
 }, true);
+let clicked = null;  // the button last pressed with the mouse: the cursor is on it only because of that
+document.addEventListener('pointerdown', e => { clicked = e.target.closest?.('button'); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Tab') clicked = null; }, true);
 document.addEventListener('keydown', e => {  // Enter with the cursor nowhere: ←, one page up; on the 新病人 page: 创建, on to the patient's
-  if (e.key !== 'Enter' || e.repeat || e.isComposing || e.target !== document.body || document.querySelector('dialog[open]')) return;
+  if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229) return;
+  const from = e.target, windows = document.querySelectorAll('dialog[open]');
+  if (windows.length) {  // a 病史's window, the cursor in no text box: save and close it. A button got to by keyboard, or a list of them, is pressed
+    const form = windows.length === 1 && windows[0].querySelector('form[data-autosave]');
+    if (!form || !(from === document.body || from === windows[0] || from.matches('select, [type=checkbox]') || from === clicked && !from.closest('[data-arrows]'))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();  // not on to the next box
+    return void done(form);
+  }
+  if (from !== document.body) return;
   const made = document.querySelector('form[action="/patient"]:not([data-autosave])');
   if (made) made.requestSubmit();
   else document.querySelector('a.back')?.click();
@@ -569,12 +586,129 @@ document.addEventListener('keydown', e => {
   if (form) { e.preventDefault(); done(form); }
 });
 addEventListener('pageshow', e => {  // the browser's own Back, to an edit page left by 另存为新: as it is stored, not as it was changed
-  if (e.persisted && pageForm()) location.reload();
+  if (e.persisted && autosaved().length) location.reload();
 });
 addEventListener('pagehide', () => {  // the window closed, or another link clicked: send what is left
   for (const form of autosaved())
     if (!form.busy && !form.leaving && fields(form).toString() !== form.saved && form.checkValidity()) navigator.sendBeacon(form.action, fields(form));
 });
+// Patients open side by side: a strip of tabs on the doctor's pages, also inside a 病史's window (nothing outside an open window can be
+// clicked). Each remembers where one was: the page, the window open on it, how far down, the cursor. Kept until the browser's own tab is closed.
+const DOCTOR = self === top && !/^\/(nurse|camera)/.test(location.pathname);
+const patientId = location.pathname === '/p' && new URLSearchParams(location.search).get('id');
+const stored = (key, x) => x === undefined ? JSON.parse(sessionStorage.getItem(key) || 'null') : sessionStorage.setItem(key, JSON.stringify(x));
+const tabs = () => stored('tabs') || [];  // [{id, name, place}]
+const LOST = '还有修改没有保存。\n\n确定：放弃这些修改　取消：回去继续填';
+function place() {  // where one is now, for restore()
+  const q = new URLSearchParams(location.search), dialog = document.querySelector('#new[open], #edit[open]'), v = dialog?.querySelector('[name=v]')?.value, box = document.activeElement;
+  if (patientId) for (const k of ['edit', 'add']) q.delete(k);
+  if (v) { q.set('v', v); q.set('edit', 1); }
+  return {url: location.pathname + (`${q}` && '?' + q), blank: !!dialog && !v, y: scrollY, down: dialog?.scrollTop, box: box?.name, caret: box?.name && box.matches('textarea, [type=tel], input:not([type])') ? box.selectionStart : null};
+}
+function restore(to) {
+  if (to.blank) newVisit();
+  const dialog = document.querySelector('dialog[open]'), box = to.box ? (dialog || document).querySelector(`[name="${to.box}"]`) : null;
+  box?.focus({preventScroll: true});
+  if (box && to.caret !== null) box.setSelectionRange(to.caret, to.caret);
+  requestAnimationFrame(() => requestAnimationFrame(() => {  // once the text boxes have their height
+    scrollTo(0, to.y);
+    if (dialog) dialog.scrollTop = to.down;
+  }));
+}
+async function ready() {  // before leaving the page: saves what saves itself, asks about the rest. -> leave?
+  const typed = [...document.querySelectorAll('input:not([type=checkbox], [type=radio], [type=hidden], [readonly], .search, .weeks), textarea')]
+    .some(el => el.offsetWidth && !el.closest('form[data-autosave]') && el.value !== el.defaultValue);
+  if (typed && !confirm(LOST)) return false;
+  const forms = autosaved();
+  if (forms.some(f => f.leaving)) return false;  // on the way out already
+  for (const form of forms) {
+    form.leaving = true;
+    if (await save(form) || confirm(LOST)) continue;
+    for (const f of forms) f.leaving = false;
+    form.reportValidity();
+    return false;
+  }
+  return true;
+}
+async function goTo(url, to) {  // to: a place() to restore there
+  if (!await ready()) return;
+  if (to) stored('goto', to);
+  location = url;
+}
+async function closeTab(id) {  // the patient on screen: their page too
+  if (id === patientId && !await ready()) return;
+  stored('tabs', tabs().filter(t => t.id !== id));
+  if (id === patientId) location = '/'; else showTabs();
+}
+function showTabs() {
+  for (const old of document.querySelectorAll('nav.tabs')) old.remove();
+  if (tabs().length) for (const host of document.querySelectorAll('body, #new, #edit')) {
+    const nav = document.createElement('nav');
+    nav.className = 'tabs';
+    nav.onmousedown = e => e.preventDefault();  // the cursor stays in its box, to come back to
+    for (const t of tabs()) {
+      const tab = document.createElement('span'), [name, x] = [t.name, '✕'].map(text => Object.assign(document.createElement('button'), {type: 'button', textContent: text}));
+      tab.className = t.id === patientId ? 'now' : '';
+      name.onclick = () => { if (t.id !== patientId) goTo(t.place.url, t.place); };
+      x.onclick = () => closeTab(t.id);
+      x.title = '关闭标签';
+      tab.append(name, x);
+      nav.append(tab);
+    }
+    host.prepend(nav);
+  }
+}
+if (DOCTOR) {
+  document.addEventListener('DOMContentLoaded', () => {
+    const name = document.querySelector('[data-patient]')?.dataset.patient, all = tabs(), mine = all.find(t => t.id === patientId), to = stored('goto');
+    if (name && mine) mine.name = name;
+    else if (name) all.push({id: patientId, name, place: {url: '/p?id=' + patientId, y: 0}});
+    stored('tabs', all);
+    showTabs();
+    sessionStorage.removeItem('goto');
+    if (to?.url === location.pathname + location.search) restore(to);
+  });
+  addEventListener('pagehide', () => {
+    if (location.pathname === '/') return;
+    const all = tabs(), mine = all.find(t => t.id === patientId), now = place();
+    if (mine) mine.place = now;
+    stored('tabs', all);
+    stored('last', now);
+  });
+  document.addEventListener('submit', e => {  // 删除病人: no tab, and nothing to come back to
+    if (e.target.getAttribute('action') !== '/patient/delete') return;
+    stored('tabs', tabs().filter(t => t.id !== patientId));
+    addEventListener('pagehide', () => sessionStorage.removeItem('last'));
+  });
+}
+// Shortcuts (设置, 快捷键; KEYS from ui.page): home saves and goes to the main page, back returns from there to where one was
+const MODIFIERS = {Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧'}, KEYNAMES = {ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '空格', ...MODIFIERS};
+const pressed = e => [...Object.keys(MODIFIERS).filter(m => e.getModifierState(m)), e.code].join('+');  // by the key's place: ⌥ changes its letter
+const shown = keys => keys.split('+').map(k => KEYNAMES[k] || k.replace(/^(Key|Digit)/, '')).join(' ');
+function shortcut(which) {  // -> was there anything to do?
+  const home = location.pathname === '/', last = stored('last');
+  if (!DOCTOR || home !== (which === 'back') || home && !last) return false;
+  if (home) goTo(last.url, last); else goTo('/');
+  return true;
+}
+document.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return;
+  const keys = pressed(e), which = Object.keys(KEYS).find(k => KEYS[k] === keys);
+  if (e.target.matches?.('.keybox') && e.key !== 'Tab') return setKey(e, keys);
+  if (!which || self === top && !DOCTOR) return;
+  // in the 护士站 and 图片 frames too. Nothing to do: it moves the cursor in a text box as usual, but never goes through the browser's history
+  if (!e.repeat && top.shortcut(which) || !e.target.matches?.('input, textarea')) e.preventDefault();
+}, true);
+function setKey(e, keys) {  // 设置: the next keys pressed in the box are the new shortcut
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.key in MODIFIERS || e.repeat) return;
+  const {form, dataset: {key}} = e.target, ok = /^(Meta|Control|Alt)\+|^(Shift\+)?F\d/.test(keys), taken = Object.keys(KEYS).some(k => k !== key && KEYS[k] === keys);
+  if (!ok || taken) return void (form.querySelector('.said').textContent = taken ? '另一个快捷键已经用了 ' + shown(keys) : shown(keys) + ' 不行：要带 ⌘、⌃ 或 ⌥');
+  for (const k in KEYS) form.elements[k].value = k === key ? keys : KEYS[k];
+  form.submit();
+}
+document.addEventListener('DOMContentLoaded', () => { for (const box of document.querySelectorAll('.keybox')) box.value = shown(KEYS[box.dataset.key]); });
 // Home page: 未找到？点击添加新病人 takes a Chinese name typed in the patient search along to the new-patient form
 function newPatient(link) {
   const q = document.querySelector('[data-tbody=prows]').value.trim();
@@ -642,8 +776,11 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
 // Prescription pickers (pages/rx.py): a ticked row is prescribed and needs its quantity (or price)
 function tick(box) {
   const row = box.closest('tr'), n = row.querySelector('.qty');
-  if (!box.checked) leave(row);  // out of any shared bottle
-  else {
+  const open = row.querySelector('.open input');  // 默认量
+  if (!box.checked) {
+    leave(row);  // out of any shared bottle
+    if (open) open.checked = false;
+  } else if (!open?.checked) {
     if (!n.value && row.dataset.count) n.value = row.dataset.count;  // its 默认单位数, if it has one
     chosen(row, n.value && window.event?.target === box);  // ticked by hand, nothing left to fill in: on to the next
     if (!n.value) n.focus();
@@ -652,15 +789,28 @@ function tick(box) {
 }
 function typed(input) {  // typing a quantity ticks the row; clearing it unticks
   const row = input.closest('tr');
-  if (input.matches('.qty')) row.querySelector('.tick').checked = input.value !== '';
+  if (input.matches('.qty')) {
+    row.querySelector('.tick').checked = input.value !== '';
+    const open = row.querySelector('.open input');
+    if (open) open.checked = false;
+  }
   if (row.querySelector('.tick').checked) chosen(row);
+  update(row);
+}
+function leaveOpen(open) {  // 默认: the amount is left open; pressed again, it needs one after all
+  const row = open.closest('tr'), n = row.querySelector('.qty');
+  if (open.checked) {
+    n.value = '';
+    row.querySelector('.tick').checked = true;
+    chosen(row);
+  } else n.focus();
   update(row);
 }
 function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位剂量 × 单位数
   const on = row.querySelector('.tick').checked, n = row.querySelector('.qty'), per = row.querySelector('.per');
   for (const el of [n, per]) {
     if (!el) continue;
-    el.required = on;
+    el.required = on && !(el === n && row.querySelector('.open input')?.checked);
     el.setCustomValidity(on && el.dataset.positive && el.value !== '' && +el.value <= 0 ? '数量须大于 0' : '');
   }
   const sum = row.querySelector('output');
@@ -711,7 +861,8 @@ function fill(form, drugs, on, below) {  // (un)tick drugs [id, 单位数, 单�
     const was = t.checked;
     t.checked = on;
     if (on) {
-      form.elements['n' + id].value = n;
+      form.elements['n' + id].value = n || '';
+      form.elements['u' + id].checked = n === 0;  // 默认量
       form.elements['d' + id].value = per;
       const row = t.closest('tr');
       row.hidden = false;
