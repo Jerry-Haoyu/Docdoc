@@ -57,7 +57,7 @@ cid, = db.execute("SELECT id FROM combo WHERE name = '瓶'").fetchone()
 assert db.execute("SELECT drug_id, qty, bottle, fluid, fluid_ml FROM combo_drug WHERE combo_id=? ORDER BY drug_id", (cid,)).fetchall() == \
     [(2, 6, None, None, None), (51, 2.25, None, 1, 250), (52, 5, 51, 1, 250), (53, 1, 51, 1, 250), (54, 1, None, 2, None)]  # 布洛芬 is not IV: in no bottle; a bottle has its first drug's fluid
 page = combo_page({"id": str(cid)})
-assert "data-id=52 data-bottle=51 class=member" in page and "name=b53 value=51" in page and re.search(r"<select name=f51>.*?</select>", page)[0].count("<option value=\"1\" selected>5%葡萄糖") == 1 and "<option value=\"250\" selected>" in page
+assert "data-id=52 data-bottle=51 class=member" in page and "name=b53 value=51" in page and re.search(r"<select name=f51 .*?</select>", page)[0].count("<option value=\"1\" selected>5%葡萄糖") == 1 and "<option value=\"250\" selected>" in page
 fill = lambda k=3: {i: x[k - 1] for i, *x in json.loads(h.unescape(re.search(rf'name=c{cid} onchange="combo\(this\)" data-fill="([^"]*)"', drug_pickers("new", {}, combos=True))[1]))}
 from emr.pages.rx import drug_pickers
 assert fill() == {51: None, 52: 51, 53: 51, 54: None, 2: None} and "↳ 乙 5mg<br>" in drug_pickers("new", {}, combos=True)

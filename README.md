@@ -80,7 +80,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
       backup.py       daily copies of the database
       pages/          one module per screen: portal, patient, drug, combo (联合用药), nurse, settings, photo;
                       rx.py = the prescription pickers shared by the 病史 dialog and 联合用药
-    assets/           sent to the browser as-is: style.css, app.js, body.svg (the human model)
+    assets/           sent to the browser as-is: style.css, app.js, body.svg (the human model, archived for now: see ui.BODY)
     scripts/          seed.py (dummy data), make_app.sh (the Mac app)
     tests/
 
@@ -88,7 +88,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 
 - **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). With the cursor in no text box it
   closes the 病史 window, or goes back one page if none is open. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
-- **⌘ ←** saves and goes to the main page; **⌘ →** there goes back to where you were. Both can be changed in 设置, 快捷键.
+- **⌘ ←** saves and goes one layer up: 病史 window → its patient → main page. **⌘ →** goes back down the same way. Both can be changed in 设置, 快捷键.
 - Every patient opened gets a **tab** at the top. Switching saves, and coming back opens the same window at the same place.
 - **编辑药品** and **编辑联合用药** save when you leave them. **另存为新…** makes a new one instead and leaves the old one as it was:
   open 炎1, change it, name it 炎2.
@@ -105,10 +105,12 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - working by keyboard: Enter from box to box, to finish, and back
 - 总量 for units that are amounts themselves (160万 × 4 = 640万)
 - 另存为新药品 / 联合用药, and editing a 联合用药 straight from a 病史
-- 体重, and tabs to keep several patients open; the shortcuts to the main page and back
+- 体重, and tabs to keep several patients open; the shortcuts one layer up and down
+- drug pickers with what is found beside what is added, the same drug in several bottles, and bottle cards edited on the spot
+- 目前治疗 for each 基础疾病
 - the main page's 今日未结账: today's patients who have not paid, numbered from 1 each day
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
-- 护士站: age, sex, 护士站提示 (糖, 前 …), the fluid first, and a message saying what changed when the doctor edits a sent IV
+- 护士站: age, sex, weight, 重 for 重症, 护士站提示 and 过敏提示 as coloured circles (糖, 前, 青 …), the fluid first, and a message saying what changed when the doctor edits a sent IV
 
 ## Credits
 

@@ -122,8 +122,8 @@ assert iv_lines(bv) == "0.9%氯化钠 250ml + 头孢 2g + 地塞米松 5mg + 维
 cardb = visit_card(bv)
 assert "<tr><td>头孢<td>2g<td>0.9%氯化钠<td>250ml" in cardb and "<tr><td>↳ 地塞米松<td>5mg<td colspan=2><small>↑ 同瓶</small>" in cardb
 html = patient_page({"id": "1", "v": str(bv), "edit": "1"}).split("<dialog id=edit>")[1]  # editing: still together
-assert "<tr data-id=31 data-bottle=1 class=member>" in html and "<input type=hidden name=b31 value=1>" in html
-assert "<tr data-id=1>" in html and "name=b1 " not in html  # 头孢 is the bottle's first
+assert "<tr data-id=31 data-bottle=1 class=member data-drug=31>" in html and "<input type=hidden name=b31 value=1>" in html
+assert "<tr data-id=1 data-drug=1>" in html and "name=b1 " not in html  # 头孢 is the bottle's first
 for odd in ({"b31": "2"}, {"b31": "33"}, {"b31": "31"}):  # into a drug that's not IV (布洛芬) / not ticked / itself: its own bottle
     save_visit({"id": "1", "v": str(bv), "t1": "on", "n1": "2", "t31": "on", "n31": "5", "f31": "3", "m31": "500", **odd})
     assert db.execute("SELECT fluid, fluid_ml, bottle FROM rx WHERE visit_id=? AND drug_id = 31", (bv,)).fetchone() == (3, 500, None), odd
@@ -153,7 +153,7 @@ from emr.pages.patient import delete_patient, patient_page, visit_card
 with db:
     db.execute("INSERT INTO combo(id, name, fee) VALUES(1, '炎1', 15), (2, '牙1', 0)")
     db.execute("UPDATE combo SET price = 200 WHERE id = 2")
-    db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(1, 1, 2), (2, 2, 6)")
+    db.execute("INSERT INTO combo_drug(combo_id, drug_id, line, qty) VALUES(1, 1, 1, 2), (2, 2, 2, 6)")
 v2 = int(save_visit({"id": "1", "c1": "on", "t1": "on", "n1": "2", "c2": "on", "t2": "on", "n2": "6"}).split("v=")[1])
 card = lambda: visit_card(v2)
 assert "结账 ¥413.00" in card() and "含于联合用药" in card()  # 头孢 2 × ¥99 + 操作费 15 + 牙1 ¥200 (布洛芬 included)
@@ -171,7 +171,7 @@ save_visit({"id": "1", "v": str(v2), "t2": "on", "n2": "6"})  # unticked: gone; 
 assert "结账 ¥6.00" in card() and "含于联合用药" not in card()
 with db:  # a combo switched to 自定价 after it was prescribed: re-saving keeps the way it was prescribed (fee, drugs charged)
     db.execute("INSERT INTO combo(id, name, fee) VALUES(3, '炎2', 10)")
-    db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(3, 2, 6)")
+    db.execute("INSERT INTO combo_drug(combo_id, drug_id, line, qty) VALUES(3, 2, 2, 6)")
 save_visit({"id": "1", "v": str(v2), "c3": "on", "t2": "on", "n2": "6"})
 assert "结账 ¥16.00" in card()
 db.execute("UPDATE combo SET price = 50 WHERE id = 3")
@@ -285,7 +285,7 @@ from emr.pages.patient import past_rx
 with db:
     db.execute("INSERT INTO patient(id, name) VALUES(70, '同方')")
     db.executemany("INSERT INTO drug(id, name, unit, route, dose, deleted) VALUES(?,?,?,?,?,0)", [(71, "甲<", "g", 1, 0.75), (72, "乙", "mg", 1, None), (73, "丙", "mg", 1, None), (74, "丁", "粒", 0, None)])
-    db.execute("INSERT INTO combo(id, name, price) VALUES(70, '套', 100)"); db.execute("INSERT INTO combo_drug(combo_id, drug_id, qty) VALUES(70, 74, 6)")
+    db.execute("INSERT INTO combo(id, name, price) VALUES(70, '套', 100)"); db.execute("INSERT INTO combo_drug(combo_id, drug_id, line, qty) VALUES(70, 74, 74, 6)")
 filled = lambda: json.loads(h.unescape(re.search('data-fill="([^"]*)" onclick="sameRx', past_rx(70))[1]))
 assert past_rx(70) == "" and "sameRx(this)" not in patient_page({"id": "70"})
 lv = int(save_visit({"id": "70", "t71": "on", "n71": "4", "d71": "0.5", "f71": "1", "m71": "250", "t72": "on", "n72": "5", "b72": "71", "t73": "on", "n73": "1", "b73": "71", "t74": "on", "n74": "6", "c70": "on"}).split("v=")[1])
@@ -384,7 +384,7 @@ assert "<option value=\"2\" hidden selected>" in drug_row(90, "甲", "", "g", 1,
 # the IV as bottles: swapped whole, 口服 stays where it is; the nurse sees the new order
 from emr.pages.patient import swap_bottles
 v91 = int(save_visit({"id": "90", "t92": "on", "n92": "1", "f92": "1", "m92": "250", "t90": "on", "n90": "1", "b90": "92", "t2": "on", "n2": "6", "t91": "on", "n91": "1"}).split("v=")[1])
-cards = lambda: [(int(i), re.findall(r"<text[^>]*>([^<]*)", c), re.findall(r"<li>([^<]+)", c)) for i, c in re.findall(r"<div class=ivcard data-id=(\d+)(.*?)</div>", visit_card(v91), re.S)]
+cards = lambda: [(int(i), re.findall(r"<text[^>]*>([^<]*)", c), [n.strip() for n in re.findall(r"<li>([^<]+)", c)]) for i, c in re.findall(r"<div class=ivcard data-id=(\d+)(.*?)</ul>", visit_card(v91), re.S)]
 first, second = (92, ["5%葡萄糖", "250ml"], ["丙", "甲"]), (91, ["默认", ""], ["乙"])
 assert cards() == [first, second]
 total = lambda: db.execute("SELECT COUNT(*), SUM(qty), MIN(id) > 0 FROM rx").fetchone()
@@ -436,4 +436,21 @@ for bad in ({"t95": "on"}, {"t95": "on", "n95": "0"}):  # neither an amount nor 
         raise AssertionError(bad)
     except (KeyError, ValueError):
         pass
+# the same drug in two bottles: two lines, two charges, each in its bottle; swapped and re-saved without mixing them up
+from emr.db import COPY, LINE
+from emr.pages.nurse import bottles
+two = str(92 + COPY)
+f2 = {"id": "90", "rx": "1", "t90": "on", "n90": "1", "f90": "0", "t92": "on", "n92": "1", "b92": "90", "t91": "on", "n91": "1", "f91": "1", f"t{two}": "on", f"n{two}": "3", f"b{two}": "91"}
+v2x = save_visit(f2).split("v=")[1]
+inside = lambda: [[(k, a) for k, _, a in drugs] for _, drugs in bottles(int(v2x))]
+assert inside() == [[(90, "1g"), (92, "1g")], [(91, "1g"), (92 + COPY, "3g")]]
+swap_bottles({"v": v2x, "a": "90", "b": "91"}); assert inside() == [[(91, "1g"), (92 + COPY, "3g")], [(90, "1g"), (92, "1g")]]
+html = patient_page({"id": "90", "v": v2x, "edit": "1"})
+assert f"name=t{two} " in html and f"name=b{two} value=91" in html and f"name=t{92 + 2 * COPY} " in html.split("id=editivfind")[1].split("</tbody>")[0]  # and a third to be found
+# a 自定价 联合用药 pays for the line it put in, not for one added by hand
+with db:
+    db.execute("INSERT INTO combo(id, name, price) VALUES(95, '定', 9)"); db.execute("INSERT INTO combo_drug(combo_id, drug_id, line, qty) VALUES(95, 92, 92, 3)")
+covers = lambda: db.execute(f"SELECT {LINE}, covered FROM rx WHERE visit_id=? AND drug_id = 92 ORDER BY line", (v2x,)).fetchall()
+save_visit({**f2, "v": v2x, "c95": "on", f"k{two}": "95"}); assert covers() == [(92, 0), (92 + COPY, 95)]
+save_visit({**f2, "v": v2x, "c95": "on"}); assert covers() == [(92, 95), (92 + COPY, 0)]  # none says so: the first only
 print("ok")

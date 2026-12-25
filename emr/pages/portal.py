@@ -7,7 +7,7 @@ from ..ui import age, esc, num, page, search_box, tag
 from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
 from . import photo
-from .nurse import iv_lines, iv_queue
+from .nurse import iv_lines, iv_queue, who
 
 
 def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the last 7 × weeks days, today included,
@@ -140,6 +140,6 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
 
 
 def station(q):  # nurse-station block inside the portal (an iframe, so it refreshes without wiping the search boxes)
-    cards = "".join(f'''<div class="card wait head{" skin" if skin else ""}"><a target=_top href="/p?id={pid}&v={vid}"><b>{esc(n)}</b> 　{"等待皮试" if skin else "等待注射"}（已等{m}m）
-        {iv_lines(vid)}</a><a target=_top href="/p?id={pid}&v={vid}&edit=1"><button>编辑</button></a></div>''' for vid, pid, n, m, skin, *_ in iv_queue())
+    cards = "".join(f'''<div class="card wait head{" skin" if skin else ""}"><a target=_top href="/p?id={pid}&v={vid}">{who(pid, n, *rest)}{"等待皮试" if skin else "等待注射"}（已等{m}m）
+        {iv_lines(vid)}</a><a target=_top href="/p?id={pid}&v={vid}&edit=1"><button>编辑</button></a></div>''' for vid, pid, n, m, skin, *rest in iv_queue())
     return page("<body class=bare>" + (cards or "<small>暂无等待注射的病人</small>"), refresh=True)

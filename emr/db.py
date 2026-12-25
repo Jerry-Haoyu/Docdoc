@@ -18,6 +18,7 @@ FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠", 
 OLD_FLUIDS = {2, 3}  # no longer offered; a 处方 or 联合用药 that has one keeps it
 FLUID_COLORS = ["#2563eb", "#16a34a", "#ca8a04", "#0891b2", "#db2777"]  # one per FLUIDS, until 设置 says otherwise
 HISTORY = ["药物史", "过往病史", "家族史", "手术史"]  # a patient's 其他病史: patient_history.kind
+MARKS = {"nurse_mark": "#ea580c", "allergy_mark": "#7c3aed"}  # circles in the 护士站, for 基础疾病 and 药物过敏: their colour until 设置 says otherwise
 FLUID_ML = [50, 100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
 # visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
@@ -42,7 +43,7 @@ CREATE TABLE IF NOT EXISTS drug(
     deleted INTEGER NOT NULL DEFAULT 0);  -- deleted drugs are hidden but kept, so old prescriptions still name them
 CREATE TABLE IF NOT EXISTS choice(      -- the lists edited on the settings page
     id INTEGER PRIMARY KEY, kind TEXT NOT NULL,  -- 'disease' (基础疾病), 'allergy' (药物过敏), 'surgery' (简单普通外科手术),
-                                                  -- 'combo_group' (联合用药分类), 'disease_class' (基础疾病分类), 'nurse_mark' (护士站提示)
+                                                  -- 'combo_group' (联合用药分类), 'disease_class' (基础疾病分类), 'nurse_mark' (护士站提示), 'allergy_mark' (护士站过敏提示)
     name TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS patient_disease(  -- a patient's 基础疾病 and 药物过敏 (choices of kind 'disease' / 'allergy')
     patient_id INTEGER NOT NULL REFERENCES patient, choice_id INTEGER NOT NULL REFERENCES choice,
@@ -68,7 +69,7 @@ CREATE TABLE IF NOT EXISTS combo(       -- 联合用药: a named set of drugs, p
     id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS combo_drug(  -- one drug of a combo, with the quantity it fills in
     combo_id INTEGER NOT NULL REFERENCES combo ON DELETE CASCADE, drug_id INTEGER NOT NULL REFERENCES drug,
-    qty REAL NOT NULL, PRIMARY KEY (combo_id, drug_id));
+    qty REAL NOT NULL, line INTEGER NOT NULL, PRIMARY KEY (combo_id, line));  -- line: see LINE
 CREATE TABLE IF NOT EXISTS op(          -- one surgery in a visit, priced by the doctor
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, choice_id INTEGER NOT NULL REFERENCES choice,
     price REAL NOT NULL);
@@ -98,13 +99,18 @@ for table, column, decl in [
         # 单位 a prescription fills in, e.g. 3; NULL = none. A prescription line's qty is the 总量 in the unit (2.25 g), and its
         # dose the 单位剂量 it was counted in (0.75g × 3 = 2.25g), NULL = just the 总量.
         ("rx", "dose", "REAL"), ("drug", "dose", "REAL"), ("drug", "count", "REAL"),
+        ("rx", "line", "INTEGER"),                             # see LINE
+        ("rx", "combo", "INTEGER"),                            # the 联合用药 whose tick put this line in; NULL = by hand, or from before
         ("visit", "skin", "INTEGER"),                          # 皮试 before the IV: NULL = not asked for, 1 = to do, 2 = done
         ("visit", "edited", "TEXT"),                           # last saved change; NULL = not since it was created
         ("visit", "paid_total", "REAL"),                       # what was paid, once a paid 处方 was changed to another total; else NULL
         ("patient", "weight", "REAL"),                         # kg; NULL = 未填写
         # the 处方 changed while the nurse had it: when, and the IV as the nurse last knew it (JSON of nurse.bottles); see nurse.changed
         ("visit", "iv_changed", "TEXT"), ("visit", "iv_was", "TEXT"),
-        ("choice", "mark", "TEXT"),                            # 'nurse_mark': the character shown to the nurse
+        ("patient_disease", "therapy", "TEXT"),                # a 基础疾病's treatment before coming here; NULL = not written down
+        ("choice", "mark", "TEXT"),                            # 'nurse_mark', 'allergy_mark': the character shown to the nurse
+        ("choice", "color", "TEXT"),                           # and its circle's colour, #rrggbb; NULL = the one in MARKS
+        ("visit", "intensive", "INTEGER NOT NULL DEFAULT 0"),  # 1 = 重症: 重 in a red circle beside the name in the 护士站
         ("choice", "class_id", "INTEGER REFERENCES choice"),   # a 基础疾病's class, a 'disease_class' choice; NULL = 未分类
         ("combo", "group_id", "INTEGER REFERENCES choice"),    # a 'combo_group' choice; NULL = 未分类
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
@@ -128,6 +134,22 @@ for table, column, decl in [
                 db.execute(f"UPDATE combo_drug SET qty = qty * {spec.format('combo_drug')} WHERE {spec.format('combo_drug')} IS NOT NULL")
                 db.execute("UPDATE drug SET dose = spec, unit = spec_unit, price = price / spec, cost = cost / spec WHERE spec > 0 AND spec_unit > ''")
                 db.execute("UPDATE drug SET count = CAST(substr(presets, 1, instr(presets || ' ', ' ') - 1) AS REAL) WHERE presets > ''")
+# A 处方 or 联合用药 can have the same drug several times (KCl in two bottles). Each has a line number: the drug's id for the first,
+# + COPY for each further one, so line % COPY is the drug. It names the form's fields (t<line> ..), and bottle is a line number too.
+# ponytail: works up to a million drugs
+COPY = 1_000_000
+LINE = "COALESCE(rx.line, rx.drug_id)"  # NULL: from before there were any
+if "line" not in [r[1] for r in db.execute("PRAGMA table_info(combo_drug)")]:
+    db.execute("PRAGMA foreign_keys = OFF")  # as SQLite says to for this; the rows are only copied
+    with db:  # once: its primary key allowed a drug only once, which ALTER TABLE cannot change
+        db.execute("BEGIN")
+        db.execute("""CREATE TABLE combo_drug_new(combo_id INTEGER NOT NULL REFERENCES combo ON DELETE CASCADE, drug_id INTEGER NOT NULL REFERENCES drug,
+            qty REAL NOT NULL, line INTEGER NOT NULL, fluid INTEGER, fluid_ml INTEGER, bottle INTEGER, PRIMARY KEY (combo_id, line))""")
+        db.execute("""INSERT INTO combo_drug_new(combo_id, drug_id, qty, line, fluid, fluid_ml, bottle)
+            SELECT combo_id, drug_id, qty, drug_id, fluid, fluid_ml, bottle FROM combo_drug ORDER BY rowid""")
+        db.execute("DROP TABLE combo_drug")
+        db.execute("ALTER TABLE combo_drug_new RENAME TO combo_drug")
+    db.execute("PRAGMA foreign_keys = ON")
 # What one unit (g, 粒) of drug d costs, as SQL: its price is for 单位剂量 × 默认单位数; one left empty counts as 1
 PACK = "(COALESCE(NULLIF(d.dose, 0), 1) * COALESCE(NULLIF(d.count, 0), 1))"
 UNIT_PRICE = f"(d.price / {PACK})"

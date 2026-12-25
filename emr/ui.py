@@ -9,7 +9,8 @@ esc = html.escape
 ASSETS = Path(__file__).parent.parent / "assets"
 # encoding: Windows would otherwise read them as its own code page (e.g. GBK) and fail on the Chinese
 CSS, JS = (ASSETS / "style.css").read_text(encoding="utf-8"), (ASSETS / "app.js").read_text(encoding="utf-8")
-BODY = (ASSETS / "body.svg").read_text(encoding="utf-8")  # the human model in the 病史 dialog: see pick() in app.js
+# archived for now, with its place in patient.visit_dialog (pick() and the CSS still know it):
+# BODY = (ASSETS / "body.svg").read_text(encoding="utf-8")  # the human model in the 病史 dialog: see pick() in app.js
 
 
 SAVED = "<small class=saved>自动保存</small>"  # in a form with data-autosave: what app.js last did, see save()
@@ -66,13 +67,13 @@ def map_box(address="", lat="", lon=""):  # filled in by locate() / drawMap() in
 
 def search_box(kind, tbody, placeholder, drop=False):
     # filters the rows of <tbody id=tbody> as you type; kind: see search.SOURCES
-    # drop=True: a dropdown, showing nothing while the box is empty (rows already given a quantity always stay)
+    # drop=True: a drug picker's (rx.picker): shows nothing while the box is empty
     return (f'<input class=search data-kind={kind} data-tbody={tbody} {"data-drop=1" if drop else ""} placeholder="🔍 {placeholder}" '
             f'autocomplete=off oninput="filter(this)">')
 
 
-# The doctor's shortcuts (设置, 快捷键), as pressed() in app.js names keys: the main page, and back to where one was
-KEYS = {"home": ("回到首页", "Meta+ArrowLeft"), "back": ("从首页回到刚才的页面", "Meta+ArrowRight")}
+# The doctor's shortcuts (设置, 快捷键), as pressed() in app.js names keys: one layer up (病史 -> patient -> main page), and down again
+KEYS = {"home": ("返回上一层", "Meta+ArrowLeft"), "back": ("回到下一层", "Meta+ArrowRight")}
 
 
 def page(body, refresh=False, title="小诊所"):

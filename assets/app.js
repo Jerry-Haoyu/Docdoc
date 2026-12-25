@@ -5,29 +5,27 @@ function filter(input) {
   return input.pending = search(input);  // choose() waits for it
 }
 async function search(input) {
-  const tbody = document.getElementById(input.dataset.tbody), n = input.n = (input.n || 0) + 1;
-  tbody.all = tbody.all || [...tbody.rows];
+  const tbody = document.getElementById(input.dataset.tbody), n = input.n = (input.n || 0) + 1, picker = input.dataset.drop && input.closest('.picker');
+  if (!picker) tbody.all = tbody.all || [...tbody.rows];
   const q = input.value.trim();
   const ids = q ? await (await fetch(`/match?kind=${input.dataset.kind}&q=${encodeURIComponent(q)}`)).json() : null;
   if (n !== input.n) return;  // a newer keystroke is already being answered
-  let rows = ids ? ids.map(id => tbody.querySelector(`tr[data-id="${id}"]`)).filter(Boolean) : input.dataset.drop ? [] : tbody.all;
+  const all = picker ? [...tbody.rows] : tbody.all;
+  let rows = ids ? ids.map(id => picker ? tbody.querySelector(`tr[data-drug="${id}"]`) || picker.querySelector(`tr[data-drug="${id}"]`)  // an operation added already
+    : tbody.querySelector(`tr[data-id="${id}"]`)).filter(Boolean) : picker ? [] : all;
   input.hits = ids && rows;
-  const heads = ids ? tbody.all.filter(row => row.matches('.class')) : [];  // 基础疾病 in classes: the class of the best match first
+  const heads = ids ? all.filter(row => row.matches('.class')) : [];  // 基础疾病 in classes: the class of the best match first
   if (heads.length) rows = [...new Set(rows.map(row => row.dataset.class))].flatMap(c => [heads.find(h => h.dataset.class === c), ...rows.filter(row => row.dataset.class === c)]);
   const best = ids && rows.find(row => row.dataset.id);
-  const kept = [...tbody.rows].filter(row => row.querySelector('.tick:checked'));  // ticked rows stay, under what was found, in their order
-  rows = rows.filter(row => !kept.includes(row));
-  for (const row of tbody.all) row.hidden = true;
-  for (const row of [...rows, ...kept]) { row.hidden = false; tbody.append(row); }
-  tbody.found = new Set(rows);
-  if (ids && kept.length) tbody.closest('.scroll').scrollTop = 0;
-  seatAll(tbody);  // a shared bottle stays together
+  for (const row of all) row.hidden = true;
+  for (const row of rows) if (row.parentNode === tbody) { row.hidden = false; tbody.append(row); }
+  if (ids && picker) tbody.closest('.scroll').scrollTop = 0;
   mark(input, best);
 }
 // Any search box: Enter chooses the marked entry, the best match unless ↑ ↓ moved the mark (which they also do in an unsearched list)
 function entries(input) {
   const rows = [...document.getElementById(input.dataset.tbody).rows].filter(row => row.dataset.id && !row.hidden);
-  return rows.filter(row => input.value.trim() ? input.hits?.includes(row) : !row.querySelector('.tick:checked'));
+  return input.value.trim() ? rows.filter(row => input.hits?.includes(row)) : rows;
 }
 function mark(input, row) {
   input.at?.classList.remove('at');
@@ -61,22 +59,73 @@ function searchKey(e) {  // -> was the key for the search box?
   e.preventDefault();
   return true;
 }
-// Something was chosen: its search box is emptied, ready for the next one. In a picker the rows not ticked are only hidden, not
-// moved as filter() does: moving a row would take the cursor out of its boxes.
-const searchOf = row => document.querySelector(`.search[data-tbody="${row.parentNode.id}"]`);
+// Something was chosen: its search box is emptied, ready for the next one
+const searchOf = row => row.closest('.picker')?.querySelector('.search') || document.querySelector(`.search[data-tbody="${row.parentNode.id}"]`);
 function chosen(row, next) {  // next: put the cursor in the search box too
   const input = searchOf(row);
   if (!input) return;
-  // just found and ticked: now the last of the ticked ones, by moving those above it
-  if (row.parentNode.found?.delete(row) && !row.dataset.bottle) row.before(...[...row.parentNode.rows].filter(r => r !== row && r.querySelector('.tick:checked')));
   mark(input, null);
   if (input.value) {
     input.value = '';
     input.n = (input.n || 0) + 1;  // an answer still on its way is too late
-    for (const r of row.parentNode.rows) r.hidden = !r.querySelector('.tick:checked');
+    for (const r of document.getElementById(input.dataset.tbody).rows) r.hidden = true;
   }
   if (next) input.focus();
 }
+// A picker (rx.picker) is two lists: what the search finds (stock), and what was added. take() moves a row over and leaves a new one of the
+// same drug behind, so it can be added again; drop() is the way back. Rows are told apart by their line number (db.LINE).
+const COPY = 1000000;
+const stockOf = row => row.closest('.picker').querySelector('.find tbody'), addedOf = row => row.closest('.picker').querySelector('.added tbody');
+const inStock = row => !!row.closest('.find');
+function rekey(row, id) {  // another line number: its form fields are named after it
+  for (const el of row.querySelectorAll('[name]')) el.name = el.name[0] + id;
+  row.dataset.id = id;
+}
+function clear(row) {  // as if never touched
+  for (const el of row.querySelectorAll('[type=hidden]')) el.remove();  // 同瓶, 联合用药
+  for (const el of row.querySelectorAll('[type=checkbox]')) el.checked = false;
+  for (const el of row.querySelectorAll('.qty, select')) el.value = '';
+  const per = row.querySelector('.per');
+  if (per) per.value = row.querySelector('.dname').dataset.per || 1;
+  delete row.dataset.bottle;
+  row.classList.remove('member', 'bottle', 'at', 'dropinto');
+  row.hidden = true;
+  update(row);
+}
+function take(row) {
+  if (!inStock(row)) return;
+  const form = row.closest('form'), drug = +row.dataset.drug, stock = row.parentNode;
+  if (row.querySelector('.per')) {  // a drug; an operation or a 联合用药 is added once
+    const next = row.cloneNode(true);
+    let id = drug;
+    while (form.elements['t' + id]) id += COPY;
+    rekey(next, id);
+    clear(next);
+    stock.append(next);
+  }
+  row.hidden = false;
+  addedOf(row).append(row);
+}
+function drop(row) {  // unticked: it is the one to be found again, instead of the one left behind
+  if (inStock(row)) return;
+  leave(row);
+  const stock = stockOf(row), other = stock.querySelector(`tr[data-drug="${row.dataset.drug}"]`), unit = r => r.querySelector('.dname')?.dataset.unit;
+  clear(row);
+  if (other && unit(other) !== unit(row)) return row.remove();  // a paid 处方's, still in the unit of then
+  other?.remove();
+  stock.append(row);
+}
+function lineRow(form, id) {  // the row for this line number, added or (then given that number) still to be; none: the drug was deleted
+  const there = form.elements['t' + id]?.closest('tr');
+  if (there) return there;
+  const row = form.querySelector(`.find tr[data-drug="${id % COPY}"]`);
+  if (row) rekey(row, id);
+  return row;
+}
+document.addEventListener('click', e => {  // anywhere on what was found adds it
+  const row = e.target.closest?.('.find tr');
+  if (row && !e.target.closest('a, input')) row.querySelector('.tick').click();
+});
 document.addEventListener('click', e => {  // home page: a patient, drug or 联合用药 opened; the box is empty on coming back
   const row = e.target.closest?.('a.row')?.closest('tr'), input = row && searchOf(row);
   if (input?.value) { input.value = ''; filter(input); }
@@ -93,33 +142,18 @@ function openDrug(button, prefix, route) {
   dialog.showModal();
   form.elements[form.elements.name.value ? 'maker' : 'name'].focus();
 }
-function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page), ticked, the last in the picker for its 种类
+function addRow(prefix, route, html) {  // a drug just made: its row (drug.drug_row_page) into every picker for its 种类, and added in this one
   const kind = {口服: 'oral', 静脉注射: 'iv', 外用: 'ext'}[route], id = html.match(/data-id=(\d+)/)[1];
-  let mine;
-  for (const tbody of document.querySelectorAll(`tbody[id$="${kind}"]`)) {  // 新增病史 and 修改病史 can both be on the page
-    let row = tbody.querySelector(`tr[data-id="${id}"]`);
-    const isNew = !row, box = () => row.querySelector('.tick');
-    if (isNew) {
-      tbody.insertAdjacentHTML('afterbegin', html);
-      row = tbody.firstElementChild;
-      if (tbody.all) tbody.all.unshift(row);
-    }
-    if (tbody.id === prefix + kind) {
-      mine = row;
-      row.hidden = false;
-      tbody.append(row);
-      chosen(row);
-      if (!box().checked) { box().checked = true; tick(box()); }
-    } else if (isNew) {  // there it can only be searched for
-      box().checked = false;
-      tick(box());
-      row.querySelector('.qty').value = '';
-      update(row);
-      row.hidden = true;
-    }
-    seatAll(tbody);
+  for (const stock of document.querySelectorAll(`tbody[id$="${kind}find"]`)) {  // 新增病史 and 修改病史 can both be on the page
+    if (stock.querySelector(`tr[data-drug="${id}"]`)) continue;
+    stock.insertAdjacentHTML('beforeend', html);
+    clear(stock.lastElementChild);
   }
-  return mine;
+  const added = document.getElementById(prefix + kind), there = added.querySelector(`tr[data-drug="${id}"]`);
+  const row = there || document.querySelector(`#${prefix}${kind}find tr[data-drug="${id}"]`), box = row.querySelector('.tick');
+  chosen(row);
+  if (!there) { box.checked = true; tick(box); }
+  return row;
 }
 async function createDrug(e) {  // the board's 添加
   const form = e.target, dialog = form.closest('dialog'), button = form.querySelector('.big'), {prefix} = dialog.dataset;
@@ -201,7 +235,7 @@ function seatAll(tbody) {  // after rows were moved or added
   for (const m of tbody.querySelectorAll('tr[data-bottle]')) seat(m);
   paint(tbody);
 }
-document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.pick tbody').forEach(seatAll));  // as saved
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.added tbody').forEach(seatAll));  // as saved
 function move(button, by) {  // ▲ (-1) ▼ (1): a ticked drug's place in the 处方, which is saved in the order shown. A bottle moves as one, by
   // its first drug; the others in it move within it, and one that comes out on top is its first drug from then on
   const row = button.closest('tr'), tbody = row.parentNode;
@@ -223,11 +257,11 @@ function move(button, by) {  // ▲ (-1) ▼ (1): a ticked drug's place in the �
   paint(tbody);
   button.focus();  // moving a row takes the cursor out of it
 }
-// 同瓶 by dragging: an IV drug's name dropped on a ticked IV drug goes into that one's bottle (ticked too, if it wasn't).
+// 同瓶 by dragging: an IV drug's name dropped on a ticked IV drug goes into that one's bottle (added too, if it wasn't).
 let dragged = null;  // the row being dragged
 function bottleAt(e) {  // the first drug of the bottle under the mouse, if the dragged drug can go in
   const over = dragged && e.target.closest?.('tr');
-  if (!over || over.parentNode !== dragged.parentNode || !over.querySelector('.samebottle') || !over.querySelector('.tick').checked) return null;
+  if (!over || over.closest('.picker') !== dragged.closest('.picker') || !over.querySelector('.samebottle') || !over.querySelector('.tick').checked) return null;
   const head = over.dataset.bottle ? over.parentNode.querySelector(`tr[data-id="${over.dataset.bottle}"]`) : over;
   return head === dragged || dragged.dataset.bottle === head.dataset.id ? null : head;  // null: already the same bottle
 }
@@ -254,8 +288,8 @@ document.addEventListener('drop', e => {
   e.preventDefault();  // never types the name into a box
   if (!head) return;
   const box = row.querySelector('.tick');
-  join(row, head);
-  if (!box.checked) { box.checked = true; tick(box); }  // fills in its 默认单位数, or asks for the amount
+  if (!box.checked) { box.checked = true; tick(box); }
+  join(row, head);  // tick() fills in its 默认单位数, or asks for the amount
 });
 document.addEventListener('dragend', () => { dragged = null; dropMark(null); });
 // 病史, 静脉注射: a bottle's card dropped on another one swaps the two, there and for the nurse
@@ -264,6 +298,7 @@ const cardAt = e => { const card = held && e.target.closest?.('.ivcard'); return
 const markCard = card => { for (const c of document.querySelectorAll('.ivcard')) c.classList.toggle('over', c === card); };
 document.addEventListener('dragstart', e => {
   held = e.target.closest?.('.ivcard[draggable]');
+  if (held && document.activeElement.matches('.ivcard input')) { held = null; return e.preventDefault(); }  // selecting the text in a box
   if (!held) return;
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', '');
@@ -289,6 +324,73 @@ document.addEventListener('drop', async e => {
     alert('没有保存：' + (err instanceof TypeError ? '连不上服务器' : err));
   }
 });
+// A bottle's card changed: the same change made in the 修改病史 window's form, fetched fresh, and that sent as the window does, so the
+// price, 皮试 and the nurse's message follow the same rules. change(form) makes it. One at a time.
+let pouring = Promise.resolve();
+const parsed = async r => new DOMParser().parseFromString(await r.text(), 'text/html');
+function editBottle(v, change) {
+  return pouring = pouring.then(async () => {
+    try {
+      const form = (await parsed(await fetch(`/p?id=${patientId}&v=${v}&edit=1`))).querySelector('#edit form');
+      form.querySelectorAll('.added tbody').forEach(seatAll);
+      change(form);
+      if (!form.checkValidity()) throw '请检查填写的数字';
+      const r = await fetch('/visit', {method: 'POST', body: fields(form)});
+      if (!r.ok) throw r.status === 400 ? '请检查填写的内容' : r.status;
+      if (document.getElementById('edit')) return location = r.url;  // that window is on the page too, with the old 处方
+      const fresh = await parsed(r), box = document.activeElement, {name, value} = box, typing = box.matches('.ivcard input') && value !== box.defaultValue;
+      for (const part of ['.visit', '.hist']) document.querySelector(part).replaceWith(fresh.querySelector(part));
+      const again = name && document.querySelector(`.ivcard [name="${name}"]`);  // the cursor stays where it went meanwhile
+      if (again) { again.focus(); if (typing) again.value = value; }
+    } catch (err) {
+      alert('没有保存：' + (err instanceof TypeError ? '连不上服务器' : err));
+      location.reload();
+    }
+  });
+}
+document.addEventListener('change', e => {
+  const box = e.target, card = box.closest('.ivcard');
+  if (!card || !box.name) return;
+  const line = box.name.slice(1), boxes = box.matches('input') ? ['d', 'n'].map(k => card.querySelector(`[name=${k + line}]`)) : [box];
+  if (box.matches('input') && !(+box.value > 0)) return void (box.value = box.defaultValue);  // emptied, or 0: as it was
+  if (boxes.some(b => !b.value) && !box.matches('select')) return;  // 默认量: until there is a 单位数
+  const values = boxes.map(b => [b.name, b.value]);
+  editBottle(card.dataset.v, form => {
+    for (const [name, value] of values) form.elements[name].value = value;
+    if (box.matches('input')) form.elements['u' + line].checked = false;
+  });
+});
+function takeOut(button, line) {
+  const card = button.closest('.ivcard'), name = button.parentNode.firstChild.textContent.trim();
+  if (confirm(`从处方中去掉 ${name}？`)) editBottle(card.dataset.v, form => drop(form.elements['t' + line].closest('tr')));
+}
+function addTo(button) {  // ＋ 加药: the window with the IV drugs, for this bottle
+  const dialog = document.getElementById('addto'), card = button.closest('.ivcard');
+  dialog.card = card;
+  dialog.querySelector('h2 span').textContent = [...card.parentNode.children].indexOf(card) + 1;
+  dialog.showModal();
+  dialog.querySelector('.search').focus();
+}
+function pour(button, drug) {
+  const dialog = button.closest('dialog'), {id, v} = dialog.card.dataset, {name, count, dose} = button.dataset;
+  const n = count || prompt(`${name}：几个单位？（每个 ${dose}）`);
+  if (n === null) return;
+  if (!(+n > 0)) return alert('请填大于 0 的数');
+  dialog.close();
+  editBottle(v, form => {
+    const row = form.querySelector(`.find tr[data-drug="${drug}"]`), box = row.querySelector('.tick');
+    row.querySelector('.qty').value = n;
+    box.checked = true;
+    tick(box);
+    join(row, form.elements['t' + id].closest('tr'));
+  });
+}
+document.addEventListener('DOMContentLoaded', () => {  // a 基础疾病 just added: the window for its 目前治疗, then on to the next one
+  const dialog = document.querySelector('dialog[data-new]');
+  if (!dialog) return;
+  dialog.showModal();
+  dialog.addEventListener('close', () => document.querySelector('[data-tbody=diseaserows]').focus());
+});
 // Double-click a drug's name in a picker: a popup to change its 单位 / 单位剂量 / 默认单位数 (for every 病史 from now on, and for
 // this one). Saved at once; the row is redrawn from the server, keeping what was ticked and typed in it.
 function editDrug(name) {
@@ -310,7 +412,7 @@ function editDrug(name) {
   dialog.querySelector('.asnew').onclick = () => {  // the 新增药品 board, filled in from this one, which stays as it was
     const form = document.querySelector('#newdrug form'), box = form.elements, kept = Object.fromEntries(['unit', 'dose', 'count', 'price'].map(k => [k, f(k).value]));
     dialog.close();
-    row.closest('.scroll').parentNode.querySelector('.adddrug').click();
+    row.closest('.picker').querySelector('.adddrug').click();
     for (const [k, v] of Object.entries({...kept, name: d.name, maker: d.maker, cost: d.cost, note: d.note})) box[k].value = v;
     setTimeout(() => { showUnit(box.unit); box.name.focus(); box.name.select(); });
   };
@@ -322,22 +424,28 @@ function editDrug(name) {
     }
     save.disabled = true;
     try {
-      const body = new URLSearchParams({id: row.dataset.id, unit: f('unit').value, dose: f('dose').value, count: f('count').value, price: f('price').value || 0});
+      const body = new URLSearchParams({id: row.dataset.drug, unit: f('unit').value, dose: f('dose').value, count: f('count').value, price: f('price').value || 0});
       const r = await fetch('/drug/defaults', {method: 'POST', body});
       if (!r.ok) throw r.status === 400 ? '请检查单位剂量、默认单位数（大于 0 的数）和单价' : r.status;
-      // the new row, with this row's tick, quantity and IV fluid carried over
-      const was = [...row.querySelectorAll('input, select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
-      row.insertAdjacentHTML('afterend', await r.text());
-      const fresh = row.nextElementSibling, tbody = row.parentNode, bottle = row.dataset.bottle;
-      for (const [n, v] of was) {
-        if (n === 'd' + row.dataset.id && +f('dose').value !== +d.per) continue;  // 单位剂量 just changed: the new one
-        const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v;
+      // the new row in place of each line of this drug, with that line's quantity and IV fluid carried over
+      const html = await r.text(), added = addedOf(row);
+      for (const old of row.closest('form').querySelectorAll(`tr[data-drug="${row.dataset.drug}"]`)) {
+        const {id, bottle} = old.dataset, stock = inStock(old), was = [...old.querySelectorAll('input:not([type=hidden]), select')].map(el => [el.name, el.type === 'checkbox' ? el.checked : el.value]);
+        old.insertAdjacentHTML('afterend', html);
+        const fresh = old.nextElementSibling;
+        rekey(fresh, id);
+        if (stock) clear(fresh);
+        else for (const [n, v] of was) {
+          if (n === 'd' + id && +f('dose').value !== +d.per) continue;  // 单位剂量 just changed: the new one
+          const el = fresh.querySelector(`[name="${n}"]`); if (el) el[el.type === 'checkbox' ? 'checked' : 'value'] = v;
+        }
+        const came = old.querySelector('[name^=k]');
+        if (came) fresh.cells[1].append(came);
+        old.remove();
+        if (bottle) setBottle(fresh, added.querySelector(`tr[data-id="${bottle}"]`));  // still in the same bottle
+        update(fresh);
       }
-      update(fresh);
-      if (tbody.all) tbody.all[tbody.all.indexOf(row)] = fresh;
-      row.remove();
-      if (bottle) join(fresh, tbody.querySelector(`tr[data-id="${bottle}"]`));  // still in the same bottle
-      seatAll(tbody);
+      seatAll(added);
       dialog.close();
     } catch (e) {
       alert('保存失败：' + e);
@@ -601,7 +709,7 @@ const tabs = () => stored('tabs') || [];  // [{id, name, place}]
 const LOST = '还有修改没有保存。\n\n确定：放弃这些修改　取消：回去继续填';
 function place() {  // where one is now, for restore()
   const q = new URLSearchParams(location.search), dialog = document.querySelector('#new[open], #edit[open]'), v = dialog?.querySelector('[name=v]')?.value, box = document.activeElement;
-  if (patientId) for (const k of ['edit', 'add']) q.delete(k);
+  if (patientId) for (const k of ['edit', 'add', 'care']) q.delete(k);
   if (v) { q.set('v', v); q.set('edit', 1); }
   return {url: location.pathname + (`${q}` && '?' + q), blank: !!dialog && !v, y: scrollY, down: dialog?.scrollTop, box: box?.name, caret: box?.name && box.matches('textarea, [type=tel], input:not([type])') ? box.selectionStart : null};
 }
@@ -681,15 +789,37 @@ if (DOCTOR) {
     addEventListener('pagehide', () => sessionStorage.removeItem('last'));
   });
 }
-// Shortcuts (设置, 快捷键; KEYS from ui.page): home saves and goes to the main page, back returns from there to where one was
+// Shortcuts (设置, 快捷键; KEYS from ui.page): home saves and goes one layer up: 病史 -> its patient -> main page; back goes down again the
+// same way, each as it was left ('down', the places gone up from; forgotten once one goes elsewhere). On the main page without any: to the last page
 const MODIFIERS = {Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧'}, KEYNAMES = {ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '空格', ...MODIFIERS};
 const pressed = e => [...Object.keys(MODIFIERS).filter(m => e.getModifierState(m)), e.code].join('+');  // by the key's place: ⌥ changes its letter
 const shown = keys => keys.split('+').map(k => KEYNAMES[k] || k.replace(/^(Key|Digit)/, '')).join(' ');
 function shortcut(which) {  // -> was there anything to do?
-  const home = location.pathname === '/', last = stored('last');
-  if (!DOCTOR || home !== (which === 'back') || home && !last) return false;
-  if (home) goTo(last.url, last); else goTo('/');
+  if (!DOCTOR) return false;
+  if (which === 'home') return up();
+  const down = stored('down') || [], to = down.pop() || location.pathname === '/' && stored('last');
+  if (!to) return false;
+  layer(to.url, () => down, to);
   return true;
+}
+function up() {
+  const dialog = [...document.querySelectorAll('dialog[open]')].pop(), form = dialog?.querySelector('form[data-back]');
+  if (dialog && !form) return dialog.querySelector('.x').click(), true;  // a small window: its ⊗
+  const link = document.querySelector('a.back');
+  if (!form && !link) return false;
+  layer(() => form ? form.dataset.back + (form.made ? '&v=' + form.made : '') : link.href, () => [...stored('down') || [], place()]);
+  return true;
+}
+async function layer(url, down, to) {  // url, down: worked out after saving, which gives a new 病史 its number
+  if (!await ready()) return;
+  stored('down', down());
+  stored('layer', 1);  // the next page keeps 'down'
+  if (to) stored('goto', to);
+  location = typeof url === 'string' ? url : url();
+}
+if (DOCTOR) {
+  if (!stored('layer')) sessionStorage.removeItem('down');
+  sessionStorage.removeItem('layer');
 }
 document.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229) return;
@@ -776,33 +906,24 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
 // Prescription pickers (pages/rx.py): a ticked row is prescribed and needs its quantity (or price)
 function tick(box) {
   const row = box.closest('tr'), n = row.querySelector('.qty');
-  const open = row.querySelector('.open input');  // 默认量
-  if (!box.checked) {
-    leave(row);  // out of any shared bottle
-    if (open) open.checked = false;
-  } else if (!open?.checked) {
+  if (!box.checked) return drop(row);
+  take(row);
+  if (!row.querySelector('.open input')?.checked) {  // not 默认量
     if (!n.value && row.dataset.count) n.value = row.dataset.count;  // its 默认单位数, if it has one
     chosen(row, n.value && window.event?.target === box);  // ticked by hand, nothing left to fill in: on to the next
     if (!n.value) n.focus();
   }
   update(row);
 }
-function typed(input) {  // typing a quantity ticks the row; clearing it unticks
-  const row = input.closest('tr');
-  if (input.matches('.qty')) {
-    row.querySelector('.tick').checked = input.value !== '';
-    const open = row.querySelector('.open input');
-    if (open) open.checked = false;
-  }
-  if (row.querySelector('.tick').checked) chosen(row);
+function typed(input) {  // in an added row. Emptied, it stays there and needs a number; ✕ takes it out
+  const row = input.closest('tr'), open = row.querySelector('.open input');
+  if (open && input.matches('.qty')) open.checked = false;
   update(row);
 }
 function leaveOpen(open) {  // 默认: the amount is left open; pressed again, it needs one after all
   const row = open.closest('tr'), n = row.querySelector('.qty');
   if (open.checked) {
     n.value = '';
-    row.querySelector('.tick').checked = true;
-    chosen(row);
   } else n.focus();
   update(row);
 }
@@ -816,10 +937,20 @@ function update(row) {  // what a ticked row needs, and a drug's 总量 = 单位
   const sum = row.querySelector('output');
   if (per) sum.textContent = n.value && per.value ? +(n.value * per.value * sum.dataset.times).toFixed(6) : '—';
 }
-function combo(box) {  // 联合用药: (un)tick each of its drugs, filling in the saved quantity; they show in their own pickers,
+function combo(box) {  // 联合用药: add (take out) each of its drugs, filling in the saved quantity; they show in their own pickers,
   // those in the same picker right under the combo, in order
-  if (box.checked) chosen(box.closest('tr'), true);
-  fill(box.form, JSON.parse(box.dataset.fill), box.checked, box.closest('tr'));
+  const row = box.closest('tr'), {form} = box, id = box.name.slice(1), lines = JSON.parse(box.dataset.fill);
+  if (box.checked) {
+    chosen(row, true);
+    row.dataset.marked = 1;
+    take(row);
+    return fill(form, lines, row);
+  }
+  const mine = [...form.querySelectorAll('.added [name^=k]')].filter(k => k.value === id).map(k => k.closest('tr'));
+  if (!mine.length && !row.dataset.marked)  // from before its lines said so (k<line>): one of each of its drugs
+    for (const [line] of lines) { const t = form.elements['t' + line]; if (t?.checked && !form.elements['k' + line]) mine.push(t.closest('tr')); }
+  mine.forEach(drop);
+  drop(row);
 }
 function rxDays(button) {  // 使用上次相同处方: the time axis of earlier 处方, the latest in view
   const axis = button.parentNode.querySelector('.tl');
@@ -832,17 +963,14 @@ function sameRx(day) {  // a day on it (patient.past_rx): added to what is ticke
   const ticked = () => [...form.querySelectorAll('.pick .tick:checked')].map(t => t.name);
   for (const name of form.reused || []) {  // another day was chosen before: its drugs go again
     const t = form.elements[name];
-    if (!t?.checked) continue;
-    t.checked = false;
-    if (name[0] === 't') tick(t);
-    t.closest('tr').hidden = true;
+    if (t?.checked) drop(t.closest('tr'));
   }
   const before = ticked();
   for (const id of combos) {  // only ticked: its drugs are among the others, as they were prescribed
     const box = form.elements['c' + id];
-    if (box) { box.checked = true; box.closest('tr').hidden = false; }
+    if (box) { box.checked = true; take(box.closest('tr')); box.closest('tr').dataset.marked = 1; }
   }
-  fill(form, drugs, true);
+  fill(form, drugs);
   form.reused = ticked().filter(name => !before.includes(name));
   const axis = day.parentNode, button = axis.parentNode.querySelector('button');
   for (const b of axis.querySelectorAll('.box')) b.classList.toggle('sel', b === day);
@@ -850,37 +978,37 @@ function sameRx(day) {  // a day on it (patient.past_rx): added to what is ticke
   button.textContent = `✓ 已填入 ${day.dataset.day} 的处方`;
   button.className = 'green';
 }
-function fill(form, drugs, on, below) {  // (un)tick drugs [id, 单位数, 单位剂量, 同瓶 with, fluid, ml]. below: the 联合用药's row; without it (sameRx) bottles and fluids are set anew
-  const rowOf = id => form.elements['t' + id]?.closest('tr');
-  for (const [id, n, per, , ...fluid] of drugs) {
-    const t = form.elements['t' + id];
-    if (!t) continue;
-    const pour = () => ['f', 'm'].forEach((k, i) => { const el = form.elements[k + id]; if (el) el.value = on && fluid[i] != null ? fluid[i] : ''; });
-    if (!below) leave(t.closest('tr'));
-    if (on && (!below || fluid.some(x => x != null))) pour();  // a 联合用药 without a fluid (默认) leaves the one chosen
-    const was = t.checked;
-    t.checked = on;
-    if (on) {
-      form.elements['n' + id].value = n || '';
-      form.elements['u' + id].checked = n === 0;  // 默认量
-      form.elements['d' + id].value = per;
-      const row = t.closest('tr');
-      row.hidden = false;
-      if (row.parentNode === below?.parentNode) { below.after(row); below = row; }
-      else if (!was) row.parentNode.append(row);  // last, so they come in their order
-    }
-    tick(t);
-    if (!on) pour();  // after tick(): a drug left behind in its bottle has taken the fluid over
+function fill(form, drugs, below) {  // add drugs [line, 单位数, 单位剂量, 同瓶 with, fluid, ml, 联合用药 it came with]. below: the 联合用药's row; without it (sameRx) bottles and fluids are set anew
+  const rows = {}, combo = below?.dataset.id.slice(1);
+  for (const [id, n, per, , fl, ml, came] of drugs) {
+    let row = lineRow(form, id);
+    // there already: it gets this amount, but an IV drug of a 联合用药 is in a bottle of its own: one more
+    if (row && below && !inStock(row) && row.querySelector('.samebottle')) row = form.querySelector(`.find tr[data-drug="${id % COPY}"]`) || row;
+    if (!row) continue;
+    const was = !inStock(row), key = row.dataset.id, from = combo || came, field = k => form.elements[k + key];
+    rows[id] = row;
+    if (!below) leave(row);
+    field('t').checked = true;
+    take(row);
+    if (field('f') && (!below || fl != null || ml != null)) { field('f').value = fl ?? ''; field('m').value = ml ?? ''; }  // a 联合用药 without a fluid (默认) leaves the one chosen
+    field('n').value = n || '';
+    field('u').checked = n === 0;  // 默认量
+    field('d').value = per;
+    field('k')?.remove();
+    if (from) row.cells[1].append(Object.assign(document.createElement('input'), {type: 'hidden', name: 'k' + key, value: from}));
+    if (row.parentNode === below?.parentNode) { below.after(row); below = row; }
+    else if (!was) row.parentNode.append(row);  // last, so they come in their order
+    tick(field('t'));
   }
-  for (const [id, , , bottle] of on ? drugs : []) {  // 同瓶, as saved
-    const row = rowOf(id);
-    let head = bottle && rowOf(bottle);
-    if (head?.dataset.bottle) head = rowOf(head.dataset.bottle);  // that one is in another's bottle already: all in there
+  for (const [id, , , bottle] of drugs) {  // 同瓶, as saved
+    const row = rows[id];
+    let head = bottle && rows[bottle];
+    if (head?.dataset.bottle) head = lineRow(form, head.dataset.bottle);  // that one is in another's bottle already: all in there
     if (row && head && head !== row && row.dataset.bottle !== head.dataset.id) join(row, head);
   }
-  for (const tbody of form.querySelectorAll('.pick tbody')) seatAll(tbody);  // rows were moved: bottles back together
+  for (const tbody of form.querySelectorAll('.added tbody')) seatAll(tbody);  // rows were moved: bottles back together
 }
-// 病史 dialog pictures: the human model (assets/body.svg, data-site) and the 疾病成因 boxes (data-cause)
+// 病史 dialog pictures: the human model (assets/body.svg, data-site; archived, see ui.BODY) and the 疾病成因 boxes (data-cause)
 function pick(e) {  // click on a picture -> fill in 疾病定位 / 疾病成因
   const el = e.target.closest('[data-site], [data-cause]');
   if (!el) return;

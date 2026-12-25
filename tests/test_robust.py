@@ -23,13 +23,13 @@ with db:
     db.executescript("""
     INSERT INTO patient(id, name) VALUES(1, '王芳'), (2, '没有病史');
     INSERT INTO choice(id, kind, name) VALUES(10, 'surgery', '清创缝合'), (11, 'disease', '高血压'), (12, 'allergy', '青霉素');
-    INSERT INTO patient_disease VALUES(1, 11);
+    INSERT INTO patient_disease(patient_id, choice_id) VALUES(1, 11);
     INSERT INTO choice(id, kind, name) VALUES(90, 'disease_class', '心血管');
     INSERT INTO patient_history VALUES(1, '药物史', '青霉素');
     INSERT INTO drug(id, name, maker, unit, route, price, cost, note, dose, count) VALUES(1, '头孢', '厂', 'g', 1, 10, 5, '说明', 0.75, 3),
         (2, '布洛芬', NULL, '', 0, 1, NULL, NULL, NULL, NULL), (3, '地塞米松', NULL, 'mg', 1, 1, NULL, NULL, NULL, 5);
     INSERT INTO combo(id, name, group_id, price, fee) VALUES(1, '炎1', 1, NULL, 5), (2, '牙1', NULL, 200, 0), (3, '空的', NULL, NULL, 0);
-    INSERT INTO combo_drug(combo_id, drug_id, qty, fluid, fluid_ml) VALUES(1, 1, 2, 1, 250), (1, 2, 6, NULL, NULL), (2, 2, 6, NULL, NULL);
+    INSERT INTO combo_drug(combo_id, drug_id, line, qty, fluid, fluid_ml) VALUES(1, 1, 1, 2, 1, 250), (1, 2, 2, 6, NULL, NULL), (2, 2, 2, 6, NULL, NULL);
     INSERT INTO visit(id, patient_id, note, site, cause, temp, bp_sys, bp_dia) VALUES(1, 1, '主诉：咳嗽', '皮肤', '感染性', 37, 120, 80);
     INSERT INTO visit(id, patient_id, iv_sent) VALUES(2, 1, datetime('now', 'localtime'));
     INSERT INTO visit(id, patient_id, iv_sent, iv_done) VALUES(3, 1, datetime('now', 'localtime'), datetime('now', 'localtime'));
@@ -55,12 +55,12 @@ COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5
 POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a", "weight": "60"}, {"id": "1", "name": "改", "age": "30"}],
          "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "kind": "家族史", "text": "无"}],
          "/visit": [VISIT, {**{k: v for k, v in VISIT.items() if k != "n1"}, "u1": "1"}, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}, {**VISIT, "v": "4"}], "/visit/delete": [{"v": "1"}],
-         "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
+         "/disease/care": [{"id": "1", "c": "11", "therapy": "氨氯地平 5mg"}], "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
          "/send_iv": [{"v": "1", "skin": "1"}], "/iv/order": [{"v": "1", "a": "1", "b": "1"}], "/pay": [{"v": "1", "method": "0"}, {"v": "4", "settle": "1"}], "/iv": [{"v": "2"}], "/iv/skin": [{"v": "2"}], "/iv/undo": [{"v": "3"}], "/iv/seen": [{"seen": "2 2026-01-01 10:00:00.000"}],
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "row": "1"}], "/drug/delete": [{"id": "1"}],
          "/drug/defaults": [{"id": "1", "unit": "mg", "dose": "2", "count": "3"}],
          "/combo": [COMBO, {**COMBO, "id": "1", "mode": "sum"}, {**COMBO, "id": "1", "new": "1", "p": "1", "v": "1"}], "/combo/delete": [{"id": "1"}],
-         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
+         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
          "/photo/delete": [{"id": "1"}]}
 assert set(GETS) == set(app.GET) and set(POSTS) | {"/photo"} == set(app.POST), "add the new page or form to this test"
 GARBAGE = ["", "   ", "abc", "-1", "0", "999", "1.5", "nan", "inf", "1e999", "9" * 30, "<script>'\"&", "💊", "\x00"]

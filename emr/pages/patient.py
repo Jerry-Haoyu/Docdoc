@@ -5,11 +5,11 @@ from datetime import date, datetime, timedelta
 
 from . import photo
 
-from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, change, db, fluid_color, one, setting, state
-from ..ui import BODY, NO_ENTER, SAVED, age, dose, esc, map_box, num, options, page, search_box, tag
+from ..db import CAUSE_ICONS, CAUSES, FLUIDS, HISTORY, PAY_METHODS, LINE, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, change, db, fluid_color, one, setting, state
+from ..ui import NO_ENTER, SAVED, age, dose, esc, map_box, measured, num, options, page, search_box, tag
 from .drug import new_drug_dialog
-from .nurse import bottles, changed
-from .rx import amount, drug_pickers, picker, row, split, ticked_drugs
+from .nurse import HEAVY, bottles, changed
+from .rx import amount, drug_pickers, fluid_boxes, picker, row, split, ticked_drugs
 
 
 def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address, weight)
@@ -50,7 +50,7 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
         性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 电话：{esc(phone or "")}</div>'''
     past, past_dialog = past_history(pid)
     # its own row, above the timeline: allergies are in view before anything is prescribed
-    conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病", q.get("add") == "disease")}</div><div class=allergy>{choices(pid, "allergy", "药物过敏", q.get("add") == "allergy")}</div>
+    conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病", q.get("add") == "disease", int(q.get("care", 0)))}</div><div class=allergy>{choices(pid, "allergy", "药物过敏", q.get("add") == "allergy")}</div>
         <div>{past}</div></div>'''
     history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击打开，修改自动保存</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="newVisit()">新增病史 <span>⊕</span></button>'
@@ -120,14 +120,23 @@ def past_history(pid):
 NONE = {"disease": "no_disease", "allergy": "no_allergy"}  # the patient column that says 无 for each list
 
 
-def choices(pid, kind, title, more=False):
+def care(pid, cid, name, therapy, new):  # a 基础疾病: (its 目前治疗 in the list, the window to write it in). new: just added
+    line = f'<button type=button class=care title="修改目前治疗" onclick="document.getElementById(\'care{cid}\').showModal()">{esc(therapy or "＋ 目前治疗")}</button>'
+    return line, f'''<dialog id=care{cid} class=small{" data-new=1" if new else ""}><form method=post action=/disease/care data-autosave=close data-back="/p?id={pid}{"&add=disease" if new else ""}">
+        <input type=hidden name=id value={pid}><input type=hidden name=c value={cid}>
+        <div class=head><h2>{esc(name)}</h2><small class=saved>关闭时自动保存</small><button type=button class=x onclick="done(this.form)">⊗</button></div>
+        <label>目前治疗（来诊所之前） <textarea class=grow name=therapy rows=3 autofocus placeholder="药名、用量、用了多久、控制得怎么样">{esc(therapy or "")}</textarea></label></form></dialog>'''
+
+
+def choices(pid, kind, title, more=False, just=None):
     """基础疾病 / 药物过敏: this patient's list (✕ removes) + a search box that opens the rest of the settings list, 基础疾病 by class.
     An empty list is 未填写 (not asked yet) until 无 is pressed (asked: none); adding an entry ends 无. more: one was just added,
-    the cursor goes back into the box."""
-    mine = db.execute("""SELECT c.id, c.name FROM patient_disease pd JOIN choice c ON c.id = pd.choice_id
+    the cursor goes back into the box; just: the id of that 基础疾病, whose window (care) opens first."""
+    mine = db.execute("""SELECT c.id, c.name, pd.therapy FROM patient_disease pd JOIN choice c ON c.id = pd.choice_id
         WHERE pd.patient_id=? AND c.kind=? ORDER BY c.name""", (pid, kind)).fetchall()
     none, = db.execute(f"SELECT {NONE[kind]} FROM patient WHERE id=?", (pid,)).fetchone()
-    items = "".join(f"<li>{esc(n)} <button class=link name=del value={i}>✕</button>" for i, n in mine) or \
+    cares = {i: care(pid, i, n, t, i == just) for i, n, t in mine} if kind == "disease" else {}
+    items = "".join(f"<li>{esc(n)} <button class=link name=del value={i}>✕</button>{cares[i][0] if i in cares else ''}" for i, n, *_ in mine) or \
         ("<li class=none>无 <button class=link name=none value=0>✕</button>" if none else
          "<small>未填写</small> <button class=gray name=none value=1>无</button>")
     groups = {}  # class id (0 = 未分类, last) -> (its name, rows)
@@ -141,7 +150,7 @@ def choices(pid, kind, title, more=False):
     # tabindex: clicking in the list keeps it open (it shows while the cursor is anywhere in .ask)
     return f'''<form method=post action=/disease>{NO_ENTER}<input type=hidden name=id value={pid}><input type=hidden name=kind value={kind}><b>{"⚠️ " if kind == "allergy" and mine else ""}{title}：</b><ol>{items}</ol>
         <div class=ask>{box.replace("<input", "<input autofocus", 1) if more else box}<div class=scroll tabindex=-1><table><tbody id={kind}rows>{rows}</tbody></table>
-        <small><a href=/settings>⚙ 在设置里修改</a></small></div></div></form>'''
+        <small><a href=/settings>⚙ 在设置里修改</a></small></div></div></form>{"".join(window for _, window in cares.values())}'''
 
 
 def vitals_of(vid):  # {column: value, None = 未测量} for a visit; all None for a new one
@@ -186,26 +195,37 @@ def bottle(fluid, ml):  # one drawn: all equally wide, the liquid as high as its
 
 def bottle_cards(vid, rxs):  # the IV as pictures, a card per bottle: its fluid written on it, its drugs underneath; dragged to swap (app.js)
     bottles = []  # rxs: visit_card's lines, each bottle's first drug first
-    for n, qt, u, per, fl, ml, _, iv, _, b, did in rxs:
+    # Everything in a card can be changed on the spot: boxes named as in the 修改病史 window, which is what editBottle() in app.js fills in and sends
+    for n, qt, u, per, fl, ml, _, iv, _, b, k in rxs:
         if iv:
             if not b:
-                bottles.append((did, "默认" if fl is None else FLUIDS[fl], f"{ml}ml" if ml else "" if fl is None else "默认量", []))
-            bottles[-1][3].append(f"<li>{n}<br>{dose(qt, u, per)}")
-    drag = f' draggable=true data-v={vid} title="拖到另一瓶上：交换顺序"' if len(bottles) > 1 else ""
-    cards = "".join(f'''<div class=ivcard data-id={did}{drag}><b>第 {k} 瓶</b>
+                bottles.append((k, "默认" if fl is None else FLUIDS[fl], f"{ml}ml" if ml else "" if fl is None else "默认量", [], fluid_boxes(k, fl, ml)))
+            times, _, plain = measured(u)
+            label = esc(u or "") if u == plain else f"（{esc(u.strip('（）()'))}）"
+            box = lambda name, x, what: f'<input name={name}{k} type=number step=any min=0 aria-label="{what}" placeholder="{what}" value="{num(x) if x else ""}">'
+            bottles[-1][3].append(f'''<li>{n} <button type=button class=link title="从处方中去掉" onclick="takeOut(this, {k})">✕</button><br>
+                <span class=dose>{box("d", per or 1, "单位剂量")}{label} × {box("n", qt / (per or 1), "单位数")} {f"= {num(qt * times)}{esc(plain)}" if qt else "默认量"}</span>''')
+    drag = f' draggable=true title="拖到另一瓶上：交换顺序"' if len(bottles) > 1 else ""
+    cards = "".join(f'''<div class=ivcard data-id={did} data-v={vid}{drag}><b>第 {k} 瓶</b>
         {bottle(fluid, ml)}
-        <ul>{"".join(drugs)}</ul></div>''' for k, (did, fluid, ml, drugs) in enumerate(bottles, 1))
-    return f"<h3>静脉注射{' <small>拖动卡片可交换顺序</small>' if drag else ''}</h3><div class=ivcards>{cards}</div>" if bottles else ""
+        <div class=pour>{boxes}</div><ul>{"".join(drugs)}</ul><button type=button class=gray onclick="addTo(this)">＋ 加药</button></div>''' for k, (did, fluid, ml, drugs, boxes) in enumerate(bottles, 1))
+    if not bottles:
+        return ""
+    drugs = "".join(f'''<tr data-id={i}><td><button type=button onclick="pour(this, {i})" data-name="{esc(n)}" data-count="{num(count) if count else ""}" data-dose="{esc(dose(per or 1, u))}">{esc(n)} <small>{esc(m or "")}</small></button>'''
+                    for i, n, m, u, per, count in db.execute("SELECT id, name, maker, unit, dose, count FROM drug WHERE route = 1 AND NOT deleted ORDER BY name"))
+    return f'''<h3>静脉注射 <small>溶媒和药品可直接在瓶上修改{"；拖动卡片可交换顺序" if drag else ""}</small></h3><div class=ivcards>{cards}</div>
+        <dialog id=addto class=small><div class=head><h2>加入第 <span></span> 瓶</h2><button type=button class=x onclick="this.closest('dialog').close()">⊗</button></div>
+        {search_box("drugs", "addtorows", "静脉注射用药")}<div class=scroll><table><tbody id=addtorows>{drugs}</tbody></table></div></dialog>'''
 
 
 def visit_card(vid):
-    pid, created, site, cause, note, sent, done, paid, method, skin, edited, paid_total = one(
-        "SELECT patient_id, created, site, cause, note, iv_sent, iv_done, paid, pay_method, skin, COALESCE(edited, created), paid_total FROM visit WHERE id=?", (vid,))
+    pid, created, site, cause, note, sent, done, paid, method, skin, edited, paid_total, intensive = one(
+        "SELECT patient_id, created, site, cause, note, iv_sent, iv_done, paid, pay_method, skin, COALESCE(edited, created), paid_total, intensive FROM visit WHERE id=?", (vid,))
     s = state(sent, done, paid, edited)
     rxs = [(esc(n) + (f" <small>{esc(m)}</small>" if m else ""), qt, u, per, fl, ml, 0 if covered else (qt or 1) * price, iv, covered, b, i) for n, m, qt, price, u, per, fl, ml, iv, covered, b, i in db.execute(
-        f"""SELECT d.name, d.maker, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered, rx.bottle, d.id
+        f"""SELECT d.name, d.maker, rx.qty, {RX_LINE}, rx.fluid, rx.fluid_ml, d.route = 1, rx.covered, rx.bottle, {LINE}
         FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id WHERE rx.visit_id=?
-        ORDER BY COALESCE((SELECT h.id FROM rx h WHERE h.visit_id = rx.visit_id AND h.drug_id = rx.bottle), rx.id), rx.bottle IS NOT NULL, rx.id""", (vid,))]  # the doctor's order, a shared bottle's drugs together
+        ORDER BY COALESCE((SELECT h.id FROM rx h WHERE h.visit_id = rx.visit_id AND COALESCE(h.line, h.drug_id) = rx.bottle), rx.id), rx.bottle IS NOT NULL, rx.id""", (vid,))]  # the doctor's order, a shared bottle's drugs together
     combos = db.execute("SELECT name, price, (SELECT id FROM combo WHERE id = combo_id) FROM visit_combo WHERE visit_id=? ORDER BY name", (vid,)).fetchall()
     ops = db.execute("SELECT c.name, op.price FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id=? ORDER BY op.id", (vid,)).fetchall()
     nurse = "<small>默认</small>"  # IV fluid left to the nurse
@@ -231,7 +251,7 @@ def visit_card(vid):
         more = total - paid_total
         pay += f'''<form method=post action=/pay class=due>{hidden}<b>修改后合计 ¥{total:.2f}，{"需补收" if more > 0 else "需退"} ¥{abs(more):.2f}</b>
             <button class=orange name=settle value=1>{"已补收" if more > 0 else "已退款"}</button></form>'''
-    return f'''<div class=card><div class=head><h3>病史 {created[:16]}</h3><span>{test}{tag(s)}</span></div>
+    return f'''<div class="card visit"><div class=head><h3>病史 {created[:16]}{' ' + HEAVY if intensive else ''}</h3><span>{test}{tag(s)}</span></div>
         {vitals_cards(vid)}
         <p>疾病定位：<b>{esc(site or "")}</b> · 疾病成因：<b>{esc(cause or "")}</b></p><p class=dx-text>{esc(note or "")}</p>
         <table><tr><th>项目<th>剂量<th>溶媒<th>溶媒量<th>金额{rows}</table>{bottle_cards(vid, rxs)}<br>{send}{pay}
@@ -241,8 +261,8 @@ def visit_card(vid):
 def refill(vid, paid):
     """The 处方 of a 病史, to use again: ([drugs, 联合用药] for sameRx() in app.js, their names, a warning or "")."""
     drugs, names, gone, changed, first = [], [], [], [], {}  # first: bottle -> its first drug still there, as in drug_pickers
-    for i, n, deleted, unit, was, per, qty, used, fl, ml, b in db.execute("""SELECT d.id, d.name, d.deleted, d.unit, COALESCE(rx.unit, d.unit), d.dose,
-            rx.qty, rx.dose, rx.fluid, rx.fluid_ml, rx.bottle FROM rx JOIN drug d ON d.id = rx.drug_id WHERE visit_id=? ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)):
+    for i, n, deleted, unit, was, per, qty, used, fl, ml, b, combo in db.execute(f"""SELECT {LINE}, d.name, d.deleted, d.unit, COALESCE(rx.unit, d.unit), d.dose,
+            rx.qty, rx.dose, rx.fluid, rx.fluid_ml, rx.bottle, rx.combo FROM rx JOIN drug d ON d.id = rx.drug_id WHERE visit_id=? ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)):
         if deleted:
             gone.append(n)
             continue
@@ -252,7 +272,7 @@ def refill(vid, paid):
             changed.append(n)
             count, each = "", per or 1
         head = first.setdefault(b or i, i)
-        drugs.append([i, count, each, head if head != i else None, fl, ml])
+        drugs.append([i, count, each, head if head != i else None, fl, ml] + [combo] * bool(combo))
     combos = []
     for c, n, there in db.execute("""SELECT combo_id, name, EXISTS (SELECT 1 FROM combo_drug cd JOIN drug d ON d.id = cd.drug_id
             WHERE cd.combo_id = vc.combo_id AND NOT d.deleted) FROM visit_combo vc WHERE visit_id=? ORDER BY name""", (vid,)):
@@ -284,30 +304,33 @@ def visit_dialog(pid, name, v=None):
     Ticked drugs and surgeries are the 处方 (see rx.py); the rest stay hidden until searched for."""
     vid, created, site, cause, note, sent, _, paid = v[:8] if v else (None, "", "", "", "", None, None, None)
     key = "edit" if v else "new"  # dialog id, and prefix of its table ids (both dialogs can be on the page)
-    chosen = {d: rest for d, *rest in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle, dose FROM rx WHERE visit_id=? ORDER BY id", (vid,))}
-    units = dict(db.execute("SELECT drug_id, unit FROM rx WHERE visit_id=? AND unit IS NOT NULL", (vid,))) if paid else {}  # frozen, see save_visit
+    chosen = {k: rest for k, *rest in db.execute(f"SELECT {LINE}, qty, fluid, fluid_ml, bottle, dose FROM rx WHERE visit_id=? ORDER BY id", (vid,))}
+    came = dict(db.execute(f"SELECT {LINE}, combo FROM rx WHERE visit_id=? AND combo", (vid,)))
+    units = dict(db.execute(f"SELECT {LINE}, unit FROM rx WHERE visit_id=? AND unit IS NOT NULL", (vid,))) if paid else {}  # frozen, see save_visit
     combos = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
-    ops = "".join(row(i, f"o{i}", p is not None, esc(n), amount(f"p{i}", p, "价格（元）", p is not None))
+    intensive = v and one("SELECT intensive FROM visit WHERE id=?", (vid,))[0]
+    ops = [(p is not None, row(i, f"o{i}", p is not None, esc(n), amount(f"p{i}", p, "价格（元）", p is not None)))
                   for i, n, p in db.execute("""SELECT c.id, c.name, op.price FROM choice c LEFT JOIN op ON op.choice_id = c.id AND op.visit_id = ?
-                      WHERE c.kind = 'surgery' AND (NOT c.deleted OR op.id IS NOT NULL) ORDER BY c.name""", (vid,)))
+                      WHERE c.kind = 'surgery' AND (NOT c.deleted OR op.id IS NOT NULL) ORDER BY c.name""", (vid,))]
     # name=rx: this form has the 处方; without it a paid one is left alone (save_visit)
-    rx = f'<input type=hidden name=rx value=1><div class=pick>{drug_pickers(key, chosen, combos=True, chosen_combos=combos, units=units)}{picker(key + "op", "surgeries", ops, "简单普通外科手术")}</div>'
+    rx = f'<input type=hidden name=rx value=1><div class=pick>{drug_pickers(key, chosen, combos=True, chosen_combos=combos, units=units, came=came)}{picker(key + "op", "surgeries", *("".join(r for on, r in ops if on == x) for x in (False, True)), "简单普通外科手术")}</div>'
     causes = "".join(f'<button type=button class=cbox data-cause="{c}"><span>{icon}</span>{c}</button>' for c, icon in CAUSE_ICONS.items())
     notes = "".join(f"<label>{h}<textarea class=grow name=note{k} rows=1{' autofocus' if k == 0 else ''}>{esc(text)}</textarea></label>"
                     for k, (h, text) in enumerate(note_parts(note).items()))
     # autosave (app.js): a 处方 the nurse can already see, or that is paid, is saved only when the dialog is closed, never half typed
     mode = "new" if not v else "close" if sent or paid else "on"
     note_saved = "<small class=saved>{}：关闭时才保存</small>".format("已结账" if paid else "护士已收到") if mode == "close" else SAVED
+    # the human model is archived for now: {BODY} right after <div class=dx> (and ui.BODY) brings it back
     return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}">
 <input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
 <div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"} <small>Enter 下一格，最后一格再按 Enter 保存并关闭，Shift+Enter 换行</small></h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
 <p><label>日期 <input name=created class=when value="{(created or str(datetime.now()))[:16]}" pattern="{WHEN}" title="如 2025-3-5 14:30，或只写日期 2025-3-5" autocomplete=off></label>
   <button type=button title="选择日期" aria-label="选择日期" onclick="pickDay(this)">📅</button><input type=date class=day tabindex=-1 aria-hidden=true min=1900-01-01 max={date.today()} oninput="setDay(this)">
   <small>点 📅 选日期，或直接输入即可改成任何时间，如 2025-3-5 14:30，或只写日期</small></p>{"" if v else past_rx(pid)}
-<div class=dx>{BODY}<div><div class=causes onclick="pick(event)">{causes}</div>
+<div class=dx><div><div class=causes onclick="pick(event)">{causes}</div>
   <input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <input name=cause list=causes placeholder="疾病成因" value="{esc(cause or "")}" oninput="show(this)"></div>
-  <div class=notes>{notes}</div></div>
+  <div class=notes>{notes}<label class=heavy><input type=checkbox name=intensive value=1{' checked' if intensive else ''}> {HEAVY} 重症，需重点护理（护士站显示）</label></div></div>
 {vitals_cards(vid, edit=True)}
 {rx}</form></dialog>'''
 
@@ -345,27 +368,33 @@ def prescription(f, vid):
     """The dialog's form -> (rx lines, 联合用药, surgeries). A combo already in this visit keeps the price it was prescribed at;
     drugs follow the drug's price, unit and 规格 until the visit is paid (db.RX_LINE; pay() freezes them in rx).
     A ticked combo adds its 操作费, or its 自定价, which covers its drugs.
-    ponytail: a covered drug is covered at whatever quantity; give extra as a separate visit line if that ever matters."""
+    The lines its tick put in say so (k<line>); of a drug with none that do, the first line is taken for it.
+    ponytail: a covered line is covered at whatever quantity; the same drug added once more is a line of its own, and charged."""
     old_combo = {c: (n, p) for c, n, p in db.execute("SELECT combo_id, name, price FROM visit_combo WHERE visit_id=?", (vid,))}
-    old_cover = dict(db.execute("SELECT drug_id, covered FROM rx WHERE visit_id=? AND covered", (vid,)))  # drug -> combo paying for it
+    old_cover = db.execute("SELECT DISTINCT covered, drug_id FROM rx WHERE visit_id=? AND covered", (vid,)).fetchall()  # combo, drug it pays for
     current = {c: (n, p, fee) for c, n, p, fee in db.execute("SELECT id, name, price, fee FROM combo")}
-    combos, covered = [], {}  # covered: drug id -> the 自定价 combo that pays for it
+    combos, pays = [], []  # pays: (自定价 combo, drug it pays for)
     for cid in sorted(current.keys() | old_combo.keys()):
         if f"c{cid}" not in f:
             continue
         if cid in old_combo:  # already in this visit: exactly as prescribed, whatever happened to the combo since (edited, deleted)
             combos.append((cid, *old_combo[cid]))
-            covered.update((d, c) for d, c in old_cover.items() if c == cid)
+            pays += [x for x in old_cover if x[0] == cid]
         else:
             name, price, fee = current[cid]
             combos.append((cid, name, fee if price is None else price))
             if price is not None:
-                covered.update((d, cid) for d, in db.execute("SELECT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
-    drugs = {d["id"]: d for d in ticked_drugs(f)}
-    lines = []
-    for did, d in drugs.items():
-        head = drugs[d["bottle"] or did]  # its bottle's first drug has the fluid
-        lines.append((did, d["qty"], d["price"], d["unit"], d["per"], head["fluid"], head["ml"], covered.get(did, 0), d["bottle"]))
+                pays += ((cid, d) for d, in db.execute("SELECT DISTINCT drug_id FROM combo_drug WHERE combo_id=?", (cid,)))
+    drugs = {d["line"]: d for d in ticked_drugs(f)}
+    came = {k: int(f[f"k{k}"]) for k in drugs if f"c{f.get(f'k{k}')}" in f}  # line -> the ticked combo that put it in
+    lines, covered = [], {}  # covered: line -> the combo that pays for it
+    for cid, did in pays:
+        its = sorted(k for k, d in drugs.items() if d["id"] == did)
+        for k in [k for k in its if came.get(k) == cid] or [k for k in its if k not in came and k not in covered][:1]:
+            covered[k] = cid
+    for k, d in drugs.items():
+        head = drugs[d["bottle"] or k]  # its bottle's first drug has the fluid
+        lines.append((k, d["id"], d["qty"], d["price"], d["unit"], d["per"], head["fluid"], head["ml"], covered.get(k, 0), d["bottle"], came.get(k)))
     ops = []
     for sid, in db.execute("SELECT id FROM choice WHERE kind = 'surgery'").fetchall():
         if f"o{sid}" in f:  # ticked; the doctor sets the price
@@ -413,8 +442,8 @@ def save_visit(f):
     """POST /visit, from the dialog: new 病史, or (with v) changes to one. In a paid one the drugs already there keep the price and
     unit they were paid at, new ones cost today's price, and if the total changes, what was paid is kept beside it (paid_total)."""
     pid, vid = int(f["id"]), int(f["v"]) if "v" in f else None
-    texts = [f.get("site", "").strip(), f.get("cause", "").strip(), note_text(f)] + vitals(f)
-    cols = ["site", "cause", "note"] + [c for c, *_ in VITALS]
+    texts = [f.get("site", "").strip(), f.get("cause", "").strip(), note_text(f), int("intensive" in f)] + vitals(f)
+    cols = ["site", "cause", "note", "intensive"] + [c for c, *_ in VITALS]
     with db:
         if vid is None:
             vid = db.execute(f"INSERT INTO visit(patient_id, {', '.join(cols)}) VALUES(?{', ?' * len(cols)})", (pid, *texts)).lastrowid
@@ -427,20 +456,20 @@ def save_visit(f):
         if not paid or "rx" in f:
             before, lines, combos, ops = bill(vid), *prescription(f, vid)
             if paid:
-                old = {d: x for d, *x in db.execute("SELECT drug_id, price, unit, qty FROM rx WHERE visit_id=?", (vid,))}
-                for k, (d, qty, price, unit, *rest) in enumerate(lines):
-                    was, its, amount = old.get(d, (price, unit, qty))
+                old = {k: x for k, *x in db.execute(f"SELECT {LINE}, price, unit, qty FROM rx WHERE visit_id=?", (vid,))}
+                for i, (k, d, qty, price, unit, *rest) in enumerate(lines):
+                    was, its, amount = old.get(k, (price, unit, qty))
                     if (amount == 0) == (qty == 0):
                         price = was
                     elif qty and its != unit:  # 默认量 then, an amount now, typed in a unit there is no price for any more
                         raise ValueError("单位已改")
-                    lines[k] = (d, qty, price, its, *rest)
+                    lines[i] = (k, d, qty, price, its, *rest)
             ivs = lambda: {d for d, in db.execute("SELECT d.id FROM rx JOIN drug d ON d.id = rx.drug_id WHERE visit_id=? AND d.route = 1", (vid,))}
             tested, was = ivs(), bottles(vid)
             for table in ("rx", "visit_combo", "op"):
                 db.execute(f"DELETE FROM {table} WHERE visit_id=?", (vid,))
-            db.executemany("""INSERT INTO rx(visit_id, drug_id, qty, price, unit, dose, fluid, fluid_ml, covered, bottle)
-                VALUES(?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
+            db.executemany("""INSERT INTO rx(visit_id, line, drug_id, qty, price, unit, dose, fluid, fluid_ml, covered, bottle, combo)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""", [(vid, *x) for x in lines])
             db.executemany("INSERT INTO visit_combo VALUES(?,?,?,?)", [(vid, *x) for x in combos])
             db.executemany("INSERT INTO op(visit_id, choice_id, price) VALUES(?,?,?)", [(vid, *x) for x in ops])
             changed(vid, was)
@@ -493,10 +522,17 @@ def edit_diseases(f):  # POST /disease (基础疾病 / 药物过敏): ✕ remove
         else:
             row = db.execute("SELECT kind FROM choice WHERE id=? AND kind IN ('disease', 'allergy')", (int(f["c"]),)).fetchone()
             if row:  # anything else (e.g. a surgery's id) is ignored
-                db.execute("INSERT OR IGNORE INTO patient_disease VALUES(?,?)", (pid, int(f["c"])))
+                db.execute("INSERT OR IGNORE INTO patient_disease(patient_id, choice_id) VALUES(?,?)", (pid, int(f["c"])))
                 db.execute(f"UPDATE patient SET {NONE[row[0]]}=0 WHERE id=?", (pid,))
-                more = f"&add={row[0]}"  # ready for the next one
+                more = f"&add={row[0]}" + (f"&care={int(f['c'])}" if row[0] == "disease" else "")  # its window, then ready for the next one
     return f"/p?id={pid}{more}"
+
+
+def save_care(f):  # POST /disease/care: a 基础疾病's 目前治疗; emptied = removed
+    with db:
+        change("UPDATE patient_disease SET therapy=? WHERE patient_id=? AND choice_id=?",
+               (f.get("therapy", "").replace("\r\n", "\n").strip() or None, int(f["id"]), int(f["c"])))
+    return f"/p?id={int(f['id'])}"
 
 
 def send_iv(f):  # POST /send_iv (准备静脉注射): puts the visit in the nurse queue; skin=1 (先皮试): for a 皮试 first
@@ -506,9 +542,9 @@ def send_iv(f):  # POST /send_iv (准备静脉注射): puts the visit in the nur
     return back(int(f["v"]))
 
 
-def swap_bottles(f):  # POST /iv/order: bottles a and b (each by its first drug's id) trade places. The order of a 处方 is that of its rx ids
+def swap_bottles(f):  # POST /iv/order: bottles a and b (each by its first drug's line number, see db.LINE) trade places. The order of a 处方 is that of its rx ids
     vid, a, b = int(f["v"]), int(f["a"]), int(f["b"])
-    lines = db.execute("""SELECT rx.id, COALESCE(rx.bottle, rx.drug_id) FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id
+    lines = db.execute(f"""SELECT rx.id, COALESCE(rx.bottle, {LINE}) FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id
         WHERE rx.visit_id=? AND d.route = 1 AND NOT visit.deleted ORDER BY rx.bottle IS NOT NULL, rx.id""", (vid,)).fetchall()
     ids = {}
     for i, head in lines:

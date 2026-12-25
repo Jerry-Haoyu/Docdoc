@@ -48,6 +48,7 @@ INSERT INTO rx VALUES(1, 1, 1, 4, 8, NULL, NULL, '支', 0.5, 'g'),    -- paid, a
 INSERT INTO combo_drug VALUES(1, 1, 2), (1, 2, 6);""")
 os.environ["EMR_DB"] = str(spec)
 importlib.reload(emr.db)
+assert emr.db.db.execute("SELECT drug_id, line FROM combo_drug ORDER BY rowid").fetchall() == [(1, 1), (2, 2)] and emr.db.db.execute("PRAGMA foreign_keys").fetchone() == (1,)  # its key: a drug more than once
 from emr.db import RX_LINE
 d = emr.db.db
 assert d.execute("SELECT unit, dose, count, price, cost FROM drug ORDER BY id").fetchall() == [("g", 0.75, 3, 18, 9), ("粒", None, 2, 2, None)]  # priced for 0.75g × 3 / 2粒

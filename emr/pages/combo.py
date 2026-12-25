@@ -64,14 +64,14 @@ def combos_page(q):  # GET /combos: one card per group; combos in no group (or a
 def combo_page(q):  # GET /combo?id= [&p=&v=&edit=1: from a 病史]
     cid = int(q["id"])
     row = one("SELECT name, group_id, price, fee FROM combo WHERE id=?", (cid,))
-    chosen = {d: (qt, fl, ml, b, None) for d, qt, fl, ml, b in db.execute("SELECT drug_id, qty, fluid, fluid_ml, bottle FROM combo_drug WHERE combo_id=? ORDER BY rowid", (cid,))}
+    chosen = {k: (qt, fl, ml, b, None) for k, qt, fl, ml, b in db.execute("SELECT line, qty, fluid, fluid_ml, bottle FROM combo_drug WHERE combo_id=? ORDER BY rowid", (cid,))}
     return page(f'<a class=back href="{esc(origin(q))}">← {"病史" if "p" in q else "联合用药"}</a><div class=card><h2>编辑联合用药</h2>{combo_form(cid, row[0], chosen, *row[1:], q)}</div>{new_drug_dialog()}')
 
 
 def save_combo(f):  # POST /combo: new (no id, or 另存为新联合用药: new; the one with this id stays as it was) or changed
-    drugs = {d["id"]: d for d in ticked_drugs(f)}
+    drugs = {d["line"]: d for d in ticked_drugs(f)}
     heads = {i: drugs[d["bottle"] or i] for i, d in drugs.items()}  # its bottle's first drug has the fluid
-    lines = [(i, d["qty"], d["bottle"], heads[i]["fluid"], heads[i]["ml"]) for i, d in drugs.items()]
+    lines = [(i, d["id"], d["qty"], d["bottle"], heads[i]["fluid"], heads[i]["ml"]) for i, d in drugs.items()]
     if not lines:
         raise ValueError("联合用药至少要有一种药")
     group = int(f["group"]) if f.get("group") else None
@@ -90,7 +90,7 @@ def save_combo(f):  # POST /combo: new (no id, or 另存为新联合用药: new;
             # never the id of a deleted one that a 病史 still has: that would make it this one
             cid, = db.execute("SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM combo), 0), COALESCE((SELECT MAX(combo_id) FROM visit_combo), 0))").fetchone()
             db.execute("INSERT INTO combo(id, name, group_id, price, fee) VALUES(?,?,?,?,?)", (cid, *vals))
-        db.executemany("INSERT INTO combo_drug(combo_id, drug_id, qty, bottle, fluid, fluid_ml) VALUES(?,?,?,?,?,?)", [(cid, *x) for x in lines])
+        db.executemany("INSERT INTO combo_drug(combo_id, line, drug_id, qty, bottle, fluid, fluid_ml) VALUES(?,?,?,?,?,?,?)", [(cid, *x) for x in lines])
     return back
 
 

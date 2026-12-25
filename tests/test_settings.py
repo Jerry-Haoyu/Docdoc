@@ -40,7 +40,7 @@ assert ["".join(x) for x in listed()] == ["心血管&lt;", "冠心病", "高血�
 assert f"<option value=\"{heart}\" selected>心血管&lt;" in settings_page({})
 found = lambda q: json.loads(match({"kind": "disease", "q": q})[0])
 assert found("gxy")[0] == ids["高血压"] and ids["高血压"] in found("心血管") and len(found("心血管")) == 2  # by pinyin; by class
-assert edit_diseases({"id": "1", "kind": "disease", "c": str(ids["高血压"])}) == "/p?id=1&add=disease" and "高血压" not in ["".join(x) for x in listed()]
+assert edit_diseases({"id": "1", "kind": "disease", "c": str(ids["高血压"])}) == f"/p?id=1&add=disease&care={ids['高血压']}" and "高血压" not in ["".join(x) for x in listed()]
 save_settings({"kind": "disease_class", "del": str(lung)}); assert ["".join(x) for x in listed()] == ["心血管&lt;", "冠心病", "未分类", "哮喘", "痛风"]
 save_settings({"kind": "disease", "id": str(ids["哮喘"])}); assert db.execute("SELECT class_id FROM choice WHERE id=?", (ids["哮喘"],)).fetchone() == (None,)
 n = lambda: db.execute("SELECT COUNT(*) FROM choice").fetchone()[0]

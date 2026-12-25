@@ -1,14 +1,16 @@
 """Settings page: the clinic's address (new patients' addresses are looked up near it), and the fixed lists the doctor
-picks from (基础疾病 and its classes, 药物过敏, 简单普通外科手术, 联合用药分类, 护士站提示), the IV fluids' colours and the shortcuts."""
+picks from (基础疾病 and its classes, 药物过敏, 简单普通外科手术, 联合用药分类, what the 护士站 shows for 基础疾病 and 药物过敏), the IV fluids' colours and the shortcuts."""
 import re
 
-from ..db import FLUIDS, OLD_FLUIDS, change, db, fluid_color, one, setting
+from ..db import FLUIDS, MARKS, OLD_FLUIDS, change, db, fluid_color, one, setting
 from ..ui import KEYS, SAVED, esc, map_box, options, page
 
-KINDS = {"disease_class": "基础疾病分类", "disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类", "nurse_mark": "护士站提示"}
+KINDS = {"disease_class": "基础疾病分类", "disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类", "nurse_mark": "护士站提示", "allergy_mark": "护士站过敏提示"}
 
-MARK = '<input name=mark required maxlength=2 size=4 placeholder="显示">'
-MARK_HELP = "<p><small>病人的基础疾病名称里有这些字时，护士站在姓名旁用红圈显示：如 糖尿病 → 糖（2型糖尿病也算）</small></p>"
+COLOR = re.compile("#[0-9a-fA-F]{6}")
+MARK = '<input name=mark required maxlength=2 size=4 placeholder="显示"> <input type=color name=color title="圆圈颜色" value="{}">'
+MARK_HELP = {"nurse_mark": "病人的基础疾病名称里有这些字时，护士站在姓名旁用圆圈显示：如 糖尿病 → 糖（2型糖尿病也算）。点颜色可修改",
+             "allergy_mark": "病人的药物过敏名称里有这些字时，同样用圆圈显示：如 青霉素 → 青。这里没有的过敏显示为 敏。点颜色可修改"}
 
 
 def settings_page(q):  # GET /settings [?add=kind &class=: after a change, ready for the next one there]
@@ -16,18 +18,20 @@ def settings_page(q):  # GET /settings [?add=kind &class=: after a change, ready
 
     def new(kind, cls="", focus=False):  # the box that adds one
         return f'''<form method=post action=/settings><input type=hidden name=kind value={kind}>{f"<input type=hidden name=class value={cls}>" if cls else ""}
-            <input name=name required{" autofocus" if focus else ""} placeholder="新增{KINDS[kind]}，回车添加" size=30>{MARK if kind == 'nurse_mark' else ''}</form>'''
+            <input name=name required{" autofocus" if focus else ""} placeholder="新增{KINDS[kind]}，回车添加" size=30>{MARK.format(MARKS[kind]) if kind in MARKS else ''}</form>'''
 
-    def items(kind, rows, box=lambda: ""):
+    def items(kind, rows, box=lambda i: ""):
         return "<ul>" + "".join(f'''<li><form class=inline method=post action=/settings><input type=hidden name=kind value={kind}><input type=hidden name=id value={i}>
-            {esc(n)} {box()} <button class=link name=del value={i} title="删除">✕</button></form>''' for i, n in rows) + "</ul>"
+            {esc(n)} {box(i)} <button class=link name=del value={i} title="删除">✕</button></form>''' for i, n in rows) + "</ul>"
 
+    colored = {i: x or MARKS[k] for i, x, k in db.execute("SELECT id, color, kind FROM choice WHERE kind IN ('nurse_mark', 'allergy_mark')")}
+    color = lambda i: f'<input type=color name=color title="圆圈颜色" value="{colored[i]}" onchange="this.form.submit()">'
     for kind, title in KINDS.items():
         if kind == "disease_class":
             cards += f"<div class=card><h3>基础疾病</h3>{disease_tree(q, new, items)}{new(kind)}</div>"
         elif kind != "disease":
             rows = db.execute("SELECT id, name || COALESCE(' → ' || mark, '') FROM choice WHERE kind=? AND NOT deleted ORDER BY name", (kind,))
-            cards += f"<div class=card><h3>{title}</h3>{MARK_HELP if kind == 'nurse_mark' else ''}{new(kind, focus=add == kind)}{items(kind, rows)}</div>"
+            cards += f"<div class=card><h3>{title}</h3>{f'<p><small>{MARK_HELP[kind]}</small></p>' if kind in MARKS else ''}{new(kind, focus=add == kind)}{items(kind, rows, *[color] * (kind in MARKS))}</div>"
     clinic = f'''<form class=card method=post action=/settings/clinic data-autosave=on data-back="/"><h3>医院地址 {SAVED}</h3>
         <input name=address size=40 value="{esc(setting("clinic_address"))}" onchange="locate(this)" placeholder="如：北京市朝阳区建国路">
         <input type=hidden name=lat value="{esc(setting("clinic_lat"))}"><input type=hidden name=lon value="{esc(setting("clinic_lon"))}">
@@ -50,7 +54,7 @@ def disease_tree(q, new, items):  # each class opens to its diseases, a box to a
     at = next((i for i, _ in classes if str(i) == q.get("class")), "") if q.get("add") == "disease" else None  # the one to show open
     out = ""
     for c, name in [*classes, ("", "未分类")]:
-        box = lambda: f'''<select name=class title="移到其他分类" onchange="this.form.submit()"><option value="">未分类</option>{options(classes, c)}</select>'''
+        box = lambda i: f'''<select name=class title="移到其他分类" onchange="this.form.submit()"><option value="">未分类</option>{options(classes, c)}</select>'''
         gone = f'''<form method=post action=/settings><input type=hidden name=kind value=disease_class>
             <button class=link name=del value={c}>✕ 删除分类</button> <small>其中的疾病会移到未分类</small></form>''' if c else ""
         out += f'''<details class=tree{" open" if c == at or not classes else ""}><summary>{esc(name)} <small>{len(inside[c])}</small></summary>
@@ -73,7 +77,7 @@ def save_clinic(f):  # POST /settings/clinic: the address, and where the map fou
 
 def save_colors(f):  # POST /settings/colors: c<index in FLUIDS> = #rrggbb
     colors = {int(k[1:]): x for k, x in f.items() if re.fullmatch(r"c[0-9]", k)}
-    if not colors or max(colors) >= len(FLUIDS) or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", x) for x in colors.values()):
+    if not colors or max(colors) >= len(FLUIDS) or not all(COLOR.fullmatch(x) for x in colors.values()):
         raise ValueError("颜色：#rrggbb")
     with db:
         db.executemany("INSERT OR REPLACE INTO setting VALUES(?,?)", [(f"fluid_color_{i}", x) for i, x in colors.items()])
@@ -93,13 +97,17 @@ def save_keys(f):  # POST /settings/keys: home / back, e.g. Meta+ArrowLeft; or r
     return "/settings"
 
 
-def save_settings(f):  # POST /settings: ✕ hides an entry (patients who have it keep it), ⊕ adds one; with id: a 基础疾病 was moved to another class.
+def save_settings(f):  # POST /settings: ✕ hides an entry (patients who have it keep it), ⊕ adds one; with id: a 基础疾病 was moved to another class,
+    # or a circle of the 护士站 got another colour.
     # 基础疾病 and classes: back to the class concerned, open
     if f["kind"] not in KINDS:
         raise ValueError(f["kind"])
     cls = int(f["class"]) if f["kind"] == "disease" and "class" in f else None
     if cls is not None:
         one("SELECT 1 FROM choice WHERE kind = 'disease_class' AND id=?", (cls,))
+    color = f.get("color") if f["kind"] in MARKS else None
+    if color and not COLOR.fullmatch(color):
+        raise ValueError("颜色：#rrggbb")
     tree = lambda c: "/settings?add=disease" + (f"&class={c}" if c else "")
     with db:
         if "del" in f:
@@ -107,19 +115,22 @@ def save_settings(f):  # POST /settings: ✕ hides an entry (patients who have i
             row = db.execute("SELECT class_id FROM choice WHERE id=?", (i,)).fetchone()
             db.execute("UPDATE choice SET deleted=1 WHERE id=?", (i,))
             return tree(row and row[0]) if f["kind"] in ("disease", "disease_class") else "/settings"
+        if "id" in f and f["kind"] in MARKS:
+            change("UPDATE choice SET color=? WHERE kind=? AND id=?", (color, f["kind"], int(f["id"])))
+            return "/settings"
         if "id" in f:
             change("UPDATE choice SET class_id=? WHERE kind = 'disease' AND id=?", (cls, int(f["id"])))
             return tree(cls)
         kind, name = f["kind"], f["name"].strip()
         if not name:
             raise ValueError("名字是空的")
-        mark = f["mark"].strip() if kind == "nurse_mark" else None
+        mark = f["mark"].strip() if kind in MARKS else None
         if mark is not None and not 1 <= len(mark) <= 2:
             raise ValueError("显示：一两个字")
         db.execute("""INSERT INTO choice(kind, name, class_id) SELECT ?1, ?2, ?3
             WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = ?1 AND name = ?2 AND NOT deleted)""", (kind, name, cls))
         if mark:
-            db.execute("UPDATE choice SET mark=? WHERE kind=? AND name=? AND NOT deleted", (mark, kind, name))
+            db.execute("UPDATE choice SET mark=?, color=? WHERE kind=? AND name=? AND NOT deleted", (mark, color, kind, name))
         i, now = one("SELECT id, class_id FROM choice WHERE kind=? AND name=? AND NOT deleted", (kind, name))
         if kind == "disease_class":
             return tree(i)

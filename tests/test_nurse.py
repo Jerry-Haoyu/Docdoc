@@ -1,5 +1,5 @@
 """Check the nurse's tap (IV set up) and 撤回:  python3 -m tests.test_nurse   (uses an in-memory database)"""
-import os
+import os, re
 
 os.environ["EMR_DB"] = ":memory:"
 from emr.db import db
@@ -21,7 +21,7 @@ nurse.iv_undo({"v": "2"})  # paid already: stays done, no message
 assert len(sent) == 2 and db.execute("SELECT iv_done IS NOT NULL FROM visit WHERE id = 2").fetchone() == (1,)
 assert "王芳" in nurse.history_page({})
 # 先皮试: red, then orange, then done; only the red card's own button turns it
-from emr.pages.patient import save_visit, send_iv, visit_card
+from emr.pages.patient import patient_page, save_visit, send_iv, visit_card
 from emr.pages.portal import station
 with db:
     db.execute("INSERT INTO drug(id, name, maker, unit, route) VALUES(1, '头孢', '<厂>', 'g', 1), (2, '地塞米松', NULL, 'mg', 1), (3, '布洛芬', NULL, '粒', 0)")
@@ -51,11 +51,29 @@ save_visit(two); assert v not in queue() and "先皮试" in visit_card(v)  # to 
 with db:
     db.execute("UPDATE patient SET sex = '女', dob = '1980' WHERE id = 1")
     db.execute("INSERT INTO choice(id, kind, name) VALUES(50, 'disease', '2型糖尿病'), (51, 'disease', '糖尿病足'), (52, 'disease', '高血压'), (53, 'allergy', '前列腺炎')")
-    db.executemany("INSERT INTO patient_disease VALUES(1, ?)", [(50,), (51,), (52,), (53,)])
+    db.executemany("INSERT INTO patient_disease(patient_id, choice_id) VALUES(1, ?)", [(50,), (51,), (52,), (53,)])
 from datetime import date
 nurse.iv_undo({"v": "1"}); send_iv({"v": str(v)}); page = nurse.nurse_page({})
-assert f"女 {date.today().year - 1980}岁" in page and page.count("<span class=mark>糖</span>") == 1 + (v in queue()) and "<span class=mark>前" not in page
-assert "<span class=mark>糖</span>" in nurse.history_page({})
+assert f"女 {date.today().year - 1980}岁" in page and page.count(">糖</span>") == 1 + (v in queue()) and ">前</span>" not in page and ">敏</span>" in page
+orange = '<span class=mark style="--c:#ea580c">糖</span>'
+assert orange in nurse.history_page({})
+# weight; 重症 of this 病史, red; an allergy by its 设置 circle and colour, 敏 without one; the same on the main page
+from emr.pages.settings import save_settings, settings_page
+save_settings({"kind": "allergy_mark", "name": "前列腺", "mark": "过", "color": "#123456"})
+db.execute("UPDATE patient SET weight = 60.5 WHERE id = 1")
+save_visit({**two, "intensive": "1"})
+for html in (nurse.nurse_page({}), station({})):
+    mine = next(c for c in re.split("<button class=\"card|<div class=\"card", html) if nurse.HEAVY in c)
+    assert html.count(nurse.HEAVY) == 1 and "岁 60.5kg</small>" in mine and orange in mine and '--c:#123456">过</span>' in mine and "敏" not in mine
+assert nurse.HEAVY in visit_card(v) and "name=intensive value=1 checked" in patient_page({"id": "1", "v": str(v), "edit": "1"})
+i, = db.execute("SELECT id FROM choice WHERE kind = 'allergy_mark'").fetchone()
+save_settings({"kind": "allergy_mark", "id": str(i), "color": "#abcdef"}); assert "--c:#abcdef" in station({}) and 'value="#abcdef"' in settings_page({})
+for bad in ("red", "#12345", '#123456"'):
+    try:
+        save_settings({"kind": "allergy_mark", "id": str(i), "color": bad}); raise AssertionError(bad)
+    except ValueError:
+        pass
+save_visit(two); assert nurse.HEAVY not in station({})  # unticked again
 # a sent 处方 changed: the nurse is told what, once, until tapped or for 10 minutes
 from emr.pages.patient import swap_bottles
 toast = lambda: re.sub("<[^>]*>", "|", nurse.nurse_page({}).partition("<div class=toasts>")[2])
