@@ -2,7 +2,7 @@
 from collections import Counter
 from datetime import date, timedelta
 
-from ..db import CAUSES, SITES, db, setting, state
+from ..db import SITES, db, setting, state
 from ..ui import age, esc, num, page, search_box, tag
 from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
@@ -119,7 +119,7 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
 <div class="block data" data-page={at}><h3><span class=today>今日未结账 <small>{len(todays)} 人</small></span><span class=stats>数据</span> <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
     onchange="this.form.requestSubmit()"> 周</small><input type=hidden name=page value={at}></form></h3>
   <div class=pages><div class=queue{"" if at == 1 else " hidden"}><div>{tickets or "<small>今天没有未结账的病人</small>"}</div></div>
-  <div class=charts{"" if at == 2 else " hidden"}>{pie("疾病成因", "cause", CAUSES, weeks)}{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
+  <div class=charts{"" if at == 2 else " hidden"}>{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
   <div class="charts people"{"" if at == 3 else " hidden"}>{people(weeks)}</div></div>
   <div class=totals>病人总数 <b>{total_patients}</b>　病史总数 <b>{total_visits}</b>　<button class=gray onclick="turn(this, -1)" title="上一页" aria-label="上一页"{" disabled" if at == 1 else ""}>&lt;</button>
     <button class=gray onclick="turn(this, 1)" title="下一页" aria-label="下一页"{" disabled" if at == 3 else ""}>&gt;</button></div></div>

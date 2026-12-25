@@ -72,9 +72,10 @@ assert save_settings({"kind": "disease_class", "del": str(heart)}) == "/settings
 from emr.pages.settings import save_keys
 save_settings({"kind": "nurse_mark", "name": "高血压", "mark": "高"}); save_settings({"kind": "nurse_mark", "name": "高血压", "mark": "压"})
 assert db.execute("SELECT mark FROM choice WHERE kind = 'nurse_mark' AND NOT deleted ORDER BY id").fetchall() == [("糖",), ("前",), ("压",)] and "高血压 → 压" in settings_page({})
-save_keys({"home": "Meta+Shift+KeyH", "back": "F2"}); assert '"home": "Meta+Shift+KeyH", "back": "F2"' in settings_page({})
+other = {"older": "F3", "newer": "F4", "left": "F5", "right": "F6"}
+save_keys({"home": "Meta+Shift+KeyH", "back": "F2", **other}); assert '"home": "Meta+Shift+KeyH", "back": "F2"' in settings_page({})
 for bad in ({"home": "KeyH", "back": "F2"}, {"home": "Shift+KeyH", "back": "F2"}, {"home": "F2", "back": "F2"}, {"home": "Alt+</script>", "back": "F2"}, {"home": "Alt+KeyH"}):
-    try: save_keys(bad); raise AssertionError(bad)
+    try: save_keys({**other, **bad}); raise AssertionError(bad)
     except (ValueError, KeyError): pass
 assert '"home": "Meta+Shift+KeyH"' in settings_page({}); save_keys({"reset": "1"}); assert '"home": "Meta+ArrowLeft"' in settings_page({})
 # 体重: optional, a plausible number

@@ -36,13 +36,13 @@ COMBOS = {  # 联合用药: name -> [(drug, qty)]; IV fluid is chosen when presc
 DISEASES = ["2型糖尿病", "高血压", "冠心病", "慢性阻塞性肺病", "哮喘", "慢性肾病", "高脂血症", "痛风"]
 SURGERIES = ["清创缝合", "脓肿切开引流", "拔甲术", "体表肿物切除", "外科换药", "包皮环切"]
 DOSE = {"g": [1, 2], "mg": [5, 10, 30], "粒": [12, 24], "片": [14, 28], "支": [1, 2], "瓶": [1]}
-DIAGNOSES = [  # 诊断, 疾病定位, 疾病成因; repeats = more common
-    ("上呼吸道感染，发热38.6°C，咽痛", "呼吸系统", "感染性"), ("急性支气管炎，咳嗽，肺部听诊清", "呼吸系统", "感染性"),
-    ("上呼吸道感染，好转，继续治疗", "呼吸系统", "感染性"), ("过敏性鼻炎", "呼吸系统", "免疫"),
-    ("急性胃肠炎，腹泻，轻度脱水", "消化系统", "感染性"), ("食物中毒，呕吐", "消化系统", "损伤与中毒"),
-    ("手部割伤，清创缝合", "皮肤", "损伤与中毒"), ("湿疹", "皮肤", "免疫"), ("体表肿物", "皮肤", "肿瘤"),
-    ("尿路感染", "泌尿与生殖", "感染性"), ("高血压复诊，血压偏高", "循环系统", "其他"),
-    ("2型糖尿病复诊", "内分泌", "其他"), ("偏头痛", "神经系统", "其他"), ("头痛乏力", "其他", "其他")]
+DIAGNOSES = [  # 诊断, 疾病定位; repeats = more common
+    ("上呼吸道感染，发热38.6°C，咽痛", "呼吸系统"), ("急性支气管炎，咳嗽，肺部听诊清", "呼吸系统"),
+    ("上呼吸道感染，好转，继续治疗", "呼吸系统"), ("过敏性鼻炎", "呼吸系统"),
+    ("急性胃肠炎，腹泻，轻度脱水", "消化系统"), ("食物中毒，呕吐", "消化系统"),
+    ("手部割伤，清创缝合", "皮肤"), ("湿疹", "皮肤"), ("体表肿物", "皮肤"),
+    ("尿路感染", "泌尿与生殖"), ("高血压复诊，血压偏高", "循环系统"),
+    ("2型糖尿病复诊", "内分泌"), ("偏头痛", "神经系统"), ("头痛乏力", "其他")]
 ADDRESSES = ["朝阳区建国路", "海淀区中关村大街", "东城区王府井", "西城区金融街", "丰台区方庄", "通州区新华大街"]
 SURNAMES, GIVEN = "王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗高", ["伟", "芳", "娜", "敏", "静", "强", "磊", "洋", "艳", "勇",
                                                             "军", "杰", "娟", "涛", "明", "超", "秀英", "丽", "霞", "平"]
@@ -56,9 +56,9 @@ def fmt(t):
 
 def add_visit(pid, created, st):  # st: 0 等待治疗, 1 等待注射, 2 治疗中, 3 已完成
     stamps = [fmt(created + dt.timedelta(minutes=m)) if st >= k else None for k, m in ((1, 10), (2, 25), (3, 35))]
-    note, site, cause = random.choice(DIAGNOSES)
-    vid = db.execute("""INSERT INTO visit(patient_id, created, site, cause, note, iv_sent, iv_done, paid, pay_method)
-                        VALUES(?,?,?,?,?,?,?,?,?)""", (pid, fmt(created), site, cause, note, *stamps,
+    note, site = random.choice(DIAGNOSES)
+    vid = db.execute("""INSERT INTO visit(patient_id, created, site, note, iv_sent, iv_done, paid, pay_method)
+                        VALUES(?,?,?,?,?,?,?,?)""", (pid, fmt(created), site, note, *stamps,
                                                        random.randint(0, 1) if st == 3 else None)).lastrowid
     for d in random.sample(IV_IDS, random.randint(1, 2)) + random.sample(OTHER_IDS, random.randint(0, 2)):
         _, _, unit, route, price = DRUGS[d - 1]

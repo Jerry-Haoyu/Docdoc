@@ -8,11 +8,9 @@ import os, re, sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-# visit.site / visit.cause: picked from these (or typed freely); the portal pie counts anything else as 其他
+# visit.site: picked from these (or typed freely); the portal pie counts anything else as 其他
 SITES = [("呼吸系统", "#ef4444"), ("消化系统", "#f59e0b"), ("内分泌", "#a855f7"), ("泌尿与生殖", "#06b6d4"),
          ("皮肤", "#f472b6"), ("循环系统", "#22c55e"), ("神经系统", "#eab308"), ("其他", "#9ca3af")]
-CAUSES = [("感染性", "#2563eb"), ("损伤与中毒", "#92400e"), ("肿瘤", "#111827"), ("免疫", "#65a30d"), ("其他", "#d1d5db")]
-CAUSE_ICONS = {"感染性": "🦠", "损伤与中毒": "🩹", "肿瘤": "🧬", "免疫": "🛡️", "其他": "❓"}  # pictures in the 病史 dialog
 ROUTES = ["口服", "静脉注射", "外用"]  # drug.route = index here
 FLUIDS = ["0.9%氯化钠", "5%葡萄糖", "10%葡萄糖", "葡萄糖氯化钠", "5%葡萄糖氯化钠"]  # rx.fluid = index here: only add at the end
 OLD_FLUIDS = {2, 3}  # no longer offered; a 处方 or 联合用药 that has one keeps it
@@ -21,7 +19,7 @@ HISTORY = ["药物史", "过往病史", "家族史", "手术史"]  # a patient's
 MARKS = {"nurse_mark": "#ea580c", "allergy_mark": "#7c3aed"}  # circles in the 护士站, for 基础疾病 and 药物过敏: their colour until 设置 says otherwise
 FLUID_ML = [50, 100, 250, 500]
 PAY_METHODS = ["现金", "电子"]  # visit.pay_method = index here
-# visit vital signs: column, label, unit, input step, plausible range (anything outside is a typo); empty = 未测量
+# vital signs, columns of vital: column, label, unit, input step, plausible range (anything outside is a typo)
 VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("spo2", "血氧饱和度", "%", 1, 50, 100), ("pulse", "脉搏", "次/分", 1, 20, 250),
           ("glucose", "血糖", "mmol/L", 0.1, 1, 35), ("bp_sys", "收缩压", "mmHg", 1, 50, 300), ("bp_dia", "舒张压", "mmHg", 1, 20, 200)]
 STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green"), ("已关闭·未结账", "gray")]
@@ -51,7 +49,7 @@ CREATE TABLE IF NOT EXISTS patient_disease(  -- a patient's 基础疾病 and 药
 CREATE TABLE IF NOT EXISTS visit(       -- one 病史; its state is implied by which timestamps are set (see state())
     id INTEGER PRIMARY KEY, patient_id INTEGER NOT NULL REFERENCES patient,
     created TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-    site TEXT, cause TEXT, note TEXT,   -- 疾病定位, 疾病成因, 诊断
+    site TEXT, cause TEXT, note TEXT,   -- 疾病定位, 疾病成因 (no longer asked or shown; old ones kept), 诊断
     iv_sent TEXT, iv_done TEXT, paid TEXT, pay_method INTEGER);
 CREATE TABLE IF NOT EXISTS rx(          -- one drug in a visit; an IV line iff the drug is 静脉注射 (route 1)
     id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, drug_id INTEGER NOT NULL REFERENCES drug,
@@ -116,7 +114,7 @@ for table, column, decl in [
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
         ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # id of the 自定价 联合用药 (visit_combo) paying for it; 0 = itself
-        *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia", "glucose"))]:  # vital signs, see VITALS; NULL = 未测量
+        *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia", "glucose"))]:  # old: one measurement per 病史, before vital; kept, only read once below
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
         if (table, column) == ("rx", "unit"):  # once, on upgrade: old lines keep the unit their drug has today
@@ -172,6 +170,14 @@ if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'patient_history'").
                     kind, line = {"家族史": "家族史"}.get(head[1], "手术史"), line[head.end():]
                 parts.setdefault(kind, []).append(line)
             db.executemany("INSERT INTO patient_history VALUES(?,?,?)", [(pid, k, "\n".join(x).strip()) for k, x in parts.items() if "".join(x).strip()])
+if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'vital'").fetchone():
+    cols = ", ".join(c for c, *_ in VITALS)
+    with db:  # once: what each 病史 had becomes a measurement at the time of the 病史
+        db.execute("BEGIN")
+        # one measurement: when (YYYY-MM-DD HH:MM), and what its device measured, see VITALS; NULL = not by this one
+        db.execute(f"""CREATE TABLE vital(id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL REFERENCES visit, at TEXT NOT NULL,
+            {", ".join(c + " REAL" for c, *_ in VITALS)})""")
+        db.execute(f"INSERT INTO vital(visit_id, at, {cols}) SELECT id, substr(created, 1, 16), {cols} FROM visit WHERE COALESCE({cols}) IS NOT NULL")
 with db:  # the default 联合用药 groups, once: deleting them in 设置 only hides them, so they don't come back
     db.execute("""INSERT INTO choice(kind, name) SELECT 'combo_group', n FROM (SELECT '炎🔥' n UNION ALL SELECT '牙🦷')
         WHERE NOT EXISTS (SELECT 1 FROM choice WHERE kind = 'combo_group')""")

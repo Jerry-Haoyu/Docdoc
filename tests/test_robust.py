@@ -34,6 +34,7 @@ with db:
     INSERT INTO visit(id, patient_id, iv_sent) VALUES(2, 1, datetime('now', 'localtime'));
     INSERT INTO visit(id, patient_id, iv_sent, iv_done) VALUES(3, 1, datetime('now', 'localtime'), datetime('now', 'localtime'));
     INSERT INTO visit(id, patient_id, iv_sent, iv_done, paid, pay_method) VALUES(4, 1, datetime('now'), datetime('now'), datetime('now'), 1);
+    INSERT INTO vital(visit_id, at, temp, bp_sys, bp_dia) VALUES(1, '2025-03-05 14:30', 37, 120, 80);
     INSERT INTO photo(id, visit_id, mime, data) VALUES(1, 1, 'image/jpeg', x'ff');
     INSERT INTO visit_combo VALUES(1, 2, '牙1', 200), (1, 99, '删了的', 10);
     INSERT INTO op(visit_id, choice_id, price) VALUES(1, 10, 80);""")
@@ -47,7 +48,7 @@ GETS = {"/": [{"weeks": "8", "page": "2"}, {"page": "3"}], "/station": [{}], "/p
         {"id": "1", "info": "1"}, {"id": "2"}, {"name": "张伟"}, {}], "/drug": [{"id": "1"}], "/drugs": [{}], "/drug/row": [{"id": "1"}, {"id": "2"}],
         "/settings": [{"add": "disease", "class": "90"}], "/nurse": [{}], "/nurse/history": [{}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "disease", "allergy", "combos", "rx")],
         "/combo": [{"id": "1"}, {"id": "3"}, {"id": "1", "p": "1", "v": "1", "edit": "1"}], "/combos": [{}], "/camera": [{"ok": "1"}], "/photos": [{"v": "1"}], "/img": [{"id": "1"}]}
-VISIT = {"id": "1", "created": "2025-3-5 14:30", "rx": "1", "site": "皮肤", "cause": "感染性", "note0": "咳嗽", "note1": "三天", "note2": "咽红", "note3": "上感", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
+VISIT = {"id": "1", "created": "2025-3-5 14:30", "rx": "1", "site": "皮肤", "note0": "咳嗽", "note1": "三天", "note2": "咽红", "note3": "上感", "vital1": "2025-03-05 14:30 bp_sys=120 bp_dia=80", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
          "bp_dia": "80", "t1": "on", "n1": "2", "d1": "0.5", "f1": "1", "m1": "250", "t3": "on", "n3": "5", "b3": "1", "t2": "on", "n2": "6",
          "c1": "on", "c2": "on", "o10": "on", "p10": "80"}
 DRUG = {"name": "新药", "route": "静脉注射", "maker": "厂", "price": "2", "cost": "1", "unit": "g", "dose": "0.5", "count": "2", "note": "说明"}
@@ -60,7 +61,7 @@ POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone"
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "row": "1"}], "/drug/delete": [{"id": "1"}],
          "/drug/defaults": [{"id": "1", "unit": "mg", "dose": "2", "count": "3"}],
          "/combo": [COMBO, {**COMBO, "id": "1", "mode": "sum"}, {**COMBO, "id": "1", "new": "1", "p": "1", "v": "1"}], "/combo/delete": [{"id": "1"}],
-         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
+         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2", "older": "F3", "newer": "F4", "left": "F5", "right": "F6"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
          "/photo/delete": [{"id": "1"}]}
 assert set(GETS) == set(app.GET) and set(POSTS) | {"/photo"} == set(app.POST), "add the new page or form to this test"
 GARBAGE = ["", "   ", "abc", "-1", "0", "999", "1.5", "nan", "inf", "1e999", "9" * 30, "<script>'\"&", "💊", "\x00"]

@@ -72,4 +72,11 @@ for _ in range(2):  # opened twice: no second conversion
     assert emr.db.db.execute("SELECT history FROM patient WHERE id = 2").fetchone() == ("哮喘\n家族史:无",)
     assert emr.db.db.execute("SELECT price, cost FROM drug ORDER BY id").fetchall() == PRICES  # nor of the prices
     emr.db.db.close()
+# the one measurement a 病史 had: a line at the time of the 病史, once
+d = sqlite3.connect(os.environ["EMR_DB"])
+d.execute("DROP TABLE vital"); d.execute("INSERT INTO visit(id, patient_id, created, temp, bp_sys, bp_dia) VALUES(9, 1, '2025-03-05 14:30:21', 37, 120, 80), (10, 1, '2025-03-06 08:00:00', NULL, NULL, NULL)"); d.commit(); d.close()
+for _ in range(2):
+    importlib.reload(emr.db)
+    assert emr.db.db.execute("SELECT visit_id, at, temp, pulse, bp_sys, bp_dia FROM vital").fetchall() == [(9, "2025-03-05 14:30", 37, None, 120, 80)]
+    emr.db.db.close()
 print("ok")

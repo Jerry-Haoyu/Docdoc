@@ -83,7 +83,7 @@ dialog .tabs{box-shadow:0 -1.2em #fff}
 .off{opacity:.4}
 .scroll{flex:1;overflow:auto;min-height:0;margin-top:.6em}
 iframe{flex:1;border:0;width:100%}
-.charts{display:grid;grid-template-columns:auto auto 1fr;gap:2em;align-items:start}
+.charts{display:grid;grid-template-columns:auto 1fr;gap:2em;align-items:start}
 .pages{display:grid}.pages>*{grid-area:1/1;min-width:0}.pages>[hidden]{display:grid;visibility:hidden}  /* same height, whichever shows */
 .data[data-page="1"] :is(.stats,.inline),.data:not([data-page="1"]) .today{display:none}
 .queue{position:relative}.queue>div{position:absolute;inset:0;overflow:auto;display:flex;flex-wrap:wrap;gap:.5em;align-content:start}  /* as high as the charts */
@@ -151,9 +151,9 @@ dialog::backdrop{background:#0006}
 .pricing{display:flex;flex-wrap:wrap;align-items:center;gap:.4em 1.2em;margin:.6em 0}.pricing label{margin:0}
 .pricing .search{flex:1;width:auto}
 .combo td{background:#eff6ff}.combo .lines{margin:.3em 0 0 1.5em;font-size:13px;color:#4b5563}  /* drugs of a 联合用药, indented */
-.dx{display:grid;grid-template-columns:2fr 3fr;gap:1em;align-items:start}
+.dx{display:grid;gap:.6em}
 .dx .notes{display:grid;grid-template-columns:1fr 1fr;gap:.6em 1em}  /* 2 x 2 */
-.dx input{width:100%;margin-top:.6em}
+.dx input{width:100%}
 .notes{align-self:start}.notes label{margin:0 0 .5em;font-size:13px;color:#4b5563}  /* 主诉 / 现病史 / 体格检查 / 诊断: growing with what is written in */
 .grow{display:block;width:100%;resize:none;overflow:hidden;font-size:15px;line-height:22px;color:#222;margin-top:.15em}
 /* human model (assets/body.svg), archived for now, see ui.BODY: the part matching 疾病定位 turns orange; overlapping shapes keep a little depth */
@@ -166,13 +166,9 @@ dialog::backdrop{background:#0006}
 .vitals>div{display:flex;flex-direction:column;align-items:center;gap:.2em;border:1px solid #d1d5db;border-radius:8px;padding:.4em}
 .vitals svg{height:36px;fill:none;stroke:#374151;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .vitals p{margin:0}.vitals label{margin:0;display:grid;grid-template-columns:5.2em 10.2em;align-items:center;white-space:nowrap}
+/* its measurements: hour:minute | value */
+.readings{width:auto;font-size:14px}.readings th,.readings td{padding:.15em .5em;white-space:nowrap}.readings th{position:static;font-size:12px;font-weight:normal;color:#6b7280}.readings:not(:has(td)){display:none}
 @media(max-width:1000px){.vitals{grid-template-columns:1fr 1fr}}
-/* 疾病成因 pictures */
-.causes{display:grid;grid-template-columns:repeat(5,1fr);gap:.5em}
-.cbox{display:flex;flex-direction:column;align-items:center;gap:.2em;aspect-ratio:1;justify-content:center;margin:0;
-      background:#fff;color:#222;border:2px solid #e5e7eb;font-size:13px}
-.cbox span{font-size:2.6em;line-height:1;pointer-events:none}.cbox:hover{background:#f9fafb}
-.cbox.on{border-color:#f97316;background:#ffedd5}
 /* 新增药品 dialog: 2 columns; optional boxes in gray */
 #newdrug{width:min(44em,96vw)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:1em;margin:1.2em 0}

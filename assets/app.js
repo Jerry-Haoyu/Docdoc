@@ -32,6 +32,7 @@ function mark(input, row) {
   input.at = row;
   row?.classList.add('at');
 }
+let choosing = null;  // the last choose()
 async function choose(input) {
   const q = input.value;
   try { await input.pending; } catch (e) { return; }  // Enter right after the last letter: its answer first
@@ -48,7 +49,7 @@ function searchKey(e) {  // -> was the key for the search box?
   const input = e.target;
   if (e.key === 'Enter') {
     if (!input.value.trim() && !input.at) return false;
-    if (!e.repeat) choose(input);
+    if (!e.repeat) choosing = choose(input);
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const rows = entries(input), i = rows.indexOf(input.at);
     if (!rows.length) return false;
@@ -496,12 +497,48 @@ function showUnit(input) {
 // right on the patient's page) there is nothing to leave: saved also when the cursor leaves the box, or at Esc.
 const autosaved = () => [...document.querySelectorAll('form[data-autosave]')];
 const pageForm = () => document.querySelector('dialog[open]') ? null : autosaved().find(f => f.dataset.back && !f.closest('dialog'));
+// What is not filled in properly and can be left out, so that all the rest is saved: drugs and operations, a device's boxes, the 日期.
+// -> their elements; null: something else is wrong (a name missing), and nothing can be saved
+function unfinished(form) {
+  const out = new Set();
+  for (const el of form.elements) {
+    if (!el.willValidate || el.validity.valid) continue;
+    const part = el.closest('.added tr, .vitals > div') || el.matches('.when') && el;
+    if (!part) return null;
+    out.add(part);
+  }
+  return out;
+}
+const called = part => part.querySelector?.('.dname')?.dataset.name || (part.matches('tr') ? part.cells[1].innerText.trim() : part.querySelector('small')?.textContent || '日期');
 function fields(form) {  // as the server gets them: nothing empty, nothing of a drug that isn't ticked; in the order shown, which is the order of the 处方
-  const out = new URLSearchParams();
+  // unfinished: a drug that was saved before keeps the amount it was saved with, a new one is left out
+  const out = new URLSearchParams(), off = unfinished(form) || new Set(), old = new URLSearchParams(form.saved || ''), gone = [];
+  const amounts = /^[ndup]\d+$/, isGone = row => off.has(row) && !old.has(row.querySelector('.tick').name);
   for (const el of form.elements) {
     if (!el.name || el.value === '' || el.type === 'submit' || (el.type === 'checkbox' || el.type === 'radio') && !el.checked) continue;
-    if (el.closest('tr[data-id]')?.querySelector('.tick:not(:checked)')) continue;
+    const row = el.closest('tr[data-id]');
+    if (row?.querySelector('.tick:not(:checked)')) continue;
+    if (row && off.has(row)) {
+      if (el.matches('.tick') && isGone(row)) gone.push(row);
+      if (isGone(row) || amounts.test(el.name)) continue;
+      out.append(el.name, el.value);
+      if (el.matches('.tick')) for (const [k, x] of old) if (amounts.test(k) && k.slice(1) === row.dataset.id.replace(/^\D/, '') && row.querySelector(`[name="${k}"]`)) out.append(k, x);
+      continue;
+    }
+    if (off.has(el)) { if (old.has(el.name)) out.append(el.name, old.get(el.name)); continue; }
+    if (el.type !== 'hidden' && off.has(el.closest('.vitals > div'))) continue;
     out.append(el.name, el.value);
+  }
+  for (const head of gone) {  // the first drug of a bottle left out: the next one is its first, with the fluid
+    const [next, ...rest] = members(head).filter(m => !isGone(m)).map(m => m.dataset.id);
+    if (!next) continue;
+    out.delete('b' + next);
+    for (const k of ['f', 'm']) {
+      out.delete(k + next);
+      const {value} = head.querySelector(`[name="${k + head.dataset.id}"]`);
+      if (value) out.append(k + next, value);
+    }
+    for (const id of rest) out.set('b' + id, next);
   }
   return out;
 }
@@ -510,11 +547,12 @@ function say(form, text, bad) {
   note.textContent = text;
   note.classList.toggle('bad', !!bad);
 }
-async function save(form) {  // -> is everything in it saved?
+async function save(form) {  // -> is everything in it saved, but for what is unfinished()?
   while (form.busy) await form.busy;  // one at a time, so a new 病史 is made only once
   const body = fields(form), text = body.toString();
   if (text === form.saved) return true;
-  if (!form.checkValidity()) {
+  const off = unfinished(form);
+  if (!off) {
     say(form, '还没保存：有内容没填好', true);
     return false;
   }
@@ -533,7 +571,7 @@ async function save(form) {  // -> is everything in it saved?
       }
       form.saved = body.toString();
       form.changed = true;
-      say(form, '✓ 已自动保存');
+      say(form, '✓ 已自动保存' + (off.size ? `，没填好的不算：${[...off].map(called).join('、')}` : ''), off.size);
       return true;
     } catch (e) {
       say(form, '还没保存：' + (e instanceof TypeError ? '连不上服务器' : e), true);
@@ -544,18 +582,25 @@ async function save(form) {  // -> is everything in it saved?
   })();
   return form.busy;
 }
+async function settled(form) {  // saves it. -> may one leave?
+  if (!await save(form)) return confirm(LOST);
+  const off = [...unfinished(form)].map(called);
+  return !off.length || confirm(`没填好：${off.join('、')}。其他内容都已保存。\n\n确定：离开，不管没填好的　取消：回去继续填`);
+}
 async function done(form) {
   if (form.leaving) return;
   form.leaving = true;
-  const dialog = form.closest('dialog'), ok = await save(form);
-  if (!ok && !confirm(LOST)) {
+  stored('left', Date.now());
+  const dialog = form.closest('dialog');
+  if (!await settled(form)) {
     form.leaving = false;
     if (dialog && !dialog.open) dialog.showModal();
     form.reportValidity();
     return;
   }
+  const whole = form.checkValidity();
   form.saved = fields(form).toString();
-  if (dialog && ok && !form.changed) {  // nothing new to show
+  if (dialog && whole && !form.changed) {  // nothing new to show
     if (dialog.open) { dialog.close(); document.activeElement?.blur(); }  // not back on the button that opened it: Enter now leaves the page
     else form.leaving = false;
   } else location = form.dataset.back + (form.made ? '&v=' + form.made : '');
@@ -594,7 +639,7 @@ function saveNew(button) {  // 另存为新: the edit pages save nothing before 
 async function editCombo(e) {  // 编辑, on a 联合用药 in a 病史: what is filled in is saved first; the edit page comes back here
   e.preventDefault();
   const {href} = e.target, form = e.target.closest('form');
-  if (!await save(form)) return form.reportValidity();
+  if (!await settled(form)) return form.reportValidity();
   const v = form.elements.v?.value;
   location = `${href}&p=${form.elements.id.value}` + (v ? `&v=${v}&edit=1` : '');
 }
@@ -610,6 +655,16 @@ for (const type of ['keydown', 'cancel']) document.addEventListener(type, e => {
 let clicked = null;  // the button last pressed with the mouse: the cursor is on it only because of that
 document.addEventListener('pointerdown', e => { clicked = e.target.closest?.('button'); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Tab') clicked = null; }, true);
+let entered = 0;  // when Enter was last pressed
+document.addEventListener('keydown', e => {  // Enter twice quickly, anywhere in a 病史's window: save and close it. The first one does what it always does
+  if (e.key !== 'Enter' || e.repeat || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  const twice = e.timeStamp - entered < 300, top = () => [...document.querySelectorAll('dialog[open]')].pop(), dialog = top();
+  entered = twice ? 0 : e.timeStamp;
+  if (!twice || !dialog?.matches('#new, #edit')) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  Promise.resolve(choosing).then(() => { if (top() === dialog) done(dialog.querySelector('form')); });  // the drug the first one chose is in first
+}, true);
 document.addEventListener('keydown', e => {  // Enter with the cursor nowhere: ←, one page up; on the 新病人 page: 创建, on to the patient's
   if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229) return;
   const from = e.target, windows = document.querySelectorAll('dialog[open]');
@@ -620,7 +675,7 @@ document.addEventListener('keydown', e => {  // Enter with the cursor nowhere: �
     e.stopImmediatePropagation();  // not on to the next box
     return void done(form);
   }
-  if (from !== document.body) return;
+  if (from !== document.body || Date.now() - stored('left') < 700) return;  // just closed a window with Enter: one too many
   const made = document.querySelector('form[action="/patient"]:not([data-autosave])');
   if (made) made.requestSubmit();
   else document.querySelector('a.back')?.click();
@@ -635,11 +690,12 @@ document.addEventListener('keydown', e => {  // Enter: on to the next box of the
     return void all[i]?.focus();
   }
   if (from.matches?.('.search[data-tbody]') && searchKey(e) || e.key !== 'Enter') return;
-  if (from.list && from.value.trim()) {  // 疾病定位, 疾病成因, 种类: the first suggestion that fits what was typed, if any
+  if (from.list && from.value.trim()) {  // 疾病定位, 种类: the first suggestion that fits what was typed, if any
     const all = [...from.list.options].map(o => o.value), q = from.value.trim(), hit = all.includes(q) ? q : all.find(x => x.startsWith(q)) || all.find(x => x.includes(q));
     if (hit) { from.value = hit; from.dispatchEvent(new Event('input', {bubbles: true})); }
   }
   if (!from.matches?.('input:not([type=submit]), textarea, select') || from.matches('textarea') && e.shiftKey) return;
+  if (from.matches('.vitals input') && !measure(from)) return e.preventDefault();
   const scope = from.closest('dialog, form');
   if (!scope) return;  // the home page's search boxes: each on its own
   const next = [...scope.querySelectorAll('input:not([type=checkbox], [type=radio], [type=hidden]), textarea')].find(
@@ -698,7 +754,7 @@ addEventListener('pageshow', e => {  // the browser's own Back, to an edit page 
 });
 addEventListener('pagehide', () => {  // the window closed, or another link clicked: send what is left
   for (const form of autosaved())
-    if (!form.busy && !form.leaving && fields(form).toString() !== form.saved && form.checkValidity()) navigator.sendBeacon(form.action, fields(form));
+    if (!form.busy && !form.leaving && fields(form).toString() !== form.saved && unfinished(form)) navigator.sendBeacon(form.action, fields(form));
 });
 // Patients open side by side: a strip of tabs on the doctor's pages, also inside a 病史's window (nothing outside an open window can be
 // clicked). Each remembers where one was: the page, the window open on it, how far down, the cursor. Kept until the browser's own tab is closed.
@@ -731,7 +787,7 @@ async function ready() {  // before leaving the page: saves what saves itself, a
   if (forms.some(f => f.leaving)) return false;  // on the way out already
   for (const form of forms) {
     form.leaving = true;
-    if (await save(form) || confirm(LOST)) continue;
+    if (await settled(form)) continue;
     for (const f of forms) f.leaving = false;
     form.reportValidity();
     return false;
@@ -796,10 +852,26 @@ const pressed = e => [...Object.keys(MODIFIERS).filter(m => e.getModifierState(m
 const shown = keys => keys.split('+').map(k => KEYNAMES[k] || k.replace(/^(Key|Digit)/, '')).join(' ');
 function shortcut(which) {  // -> was there anything to do?
   if (!DOCTOR) return false;
+  if (which === 'older' || which === 'newer') return visitBy(which === 'older' ? -1 : 1);
+  if (which === 'left' || which === 'right') return tabBy(which === 'left' ? -1 : 1);
   if (which === 'home') return up();
   const down = stored('down') || [], to = down.pop() || location.pathname === '/' && stored('last');
   if (!to) return false;
   layer(to.url, () => down, to);
+  return true;
+}
+function visitBy(by) {  // the same patient's 病史 before / after the one shown, in its window if one is open now
+  const boxes = [...document.querySelectorAll('.hist .tl .box')], dialog = document.querySelector('#new[open], #edit[open]');
+  const to = boxes[(dialog?.id === 'new' ? boxes.length : boxes.findIndex(b => b.matches('.sel'))) + by];  // a new one comes after them all
+  if (!patientId || !to) return false;
+  const url = to.querySelector('a').getAttribute('href').replace(dialog ? '' : '&edit=1', '');
+  goTo(url, {url, y: scrollY, down: dialog?.scrollTop, caret: null});  // as far down as here, to compare
+  return true;
+}
+function tabBy(by) {  // the patient's page in the next tab, round from the last to the first
+  const all = tabs(), to = all[(all.findIndex(t => t.id === patientId) + by + all.length) % all.length];
+  if (!patientId || !to || to.id === patientId) return false;
+  goTo(to.place.url, to.place);
   return true;
 }
 function up() {
@@ -827,7 +899,9 @@ document.addEventListener('keydown', e => {
   if (e.target.matches?.('.keybox') && e.key !== 'Tab') return setKey(e, keys);
   if (!which || self === top && !DOCTOR) return;
   // in the 护士站 and 图片 frames too. Nothing to do: it moves the cursor in a text box as usual, but never goes through the browser's history
-  if (!e.repeat && top.shortcut(which) || !e.target.matches?.('input, textarea')) e.preventDefault();
+  const did = !e.repeat && top.shortcut(which);
+  if (did || !e.target.matches?.('input, textarea')) e.preventDefault();
+  if (did) e.stopImmediatePropagation();
 }, true);
 function setKey(e, keys) {  // 设置: the next keys pressed in the box are the new shortcut
   e.preventDefault();
@@ -902,6 +976,22 @@ function drawMap(map, lat, lon) {  // OpenStreetMap's map pictures (256 px tiles
     for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++)
       html += `<img src="https://tile.openstreetmap.org/${z}/${i}/${j}.png" style="left:calc(50% + ${(i - x) * 256}px);top:calc(50% + ${(j - y) * 256}px)">`;
   map.innerHTML = html;
+}
+// Vital signs: Enter in a device's last box makes what is in its boxes one measurement, a line under them with the time (as vitals_cards() in
+// patient.py writes them), and empties them for the next. -> on to the next box?
+function measure(from) {
+  const card = from.closest('.vitals > div'), boxes = [...card.querySelectorAll('input.qty')], {form} = from;
+  if (from !== boxes.at(-1) || !boxes.some(b => b.value || b.validity.badInput)) return true;
+  if (!boxes.every(b => b.reportValidity())) return false;
+  const d = new Date(), now = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ');
+  const n = Math.max(0, ...[...form.querySelectorAll('.readings [type=hidden]')].map(x => +x.name.slice(5))) + 1, row = card.querySelector('.readings tbody').insertRow();
+  row.insertCell().textContent = now.slice(11);
+  for (const b of boxes) row.insertCell().innerHTML = b.value && `<b>${+b.value}</b>${b.dataset.unit}`;
+  row.insertCell().innerHTML = `<button type=button class=link title="删除这次测量" onclick="this.closest('tr').remove()">✕</button><input type=hidden name=vital${n}>`;
+  row.querySelector('[type=hidden]').value = now + boxes.filter(b => b.value).map(b => ` ${b.name}=${+b.value}`).join('');
+  for (const b of boxes) { b.value = ''; b.required = false; }
+  if (form.dataset.autosave !== 'close') save(form);  // else with the rest, on closing
+  return true;
 }
 // Prescription pickers (pages/rx.py): a ticked row is prescribed and needs its quantity (or price)
 function tick(box) {
@@ -1008,12 +1098,12 @@ function fill(form, drugs, below) {  // add drugs [line, 单位数, 单位剂量
   }
   for (const tbody of form.querySelectorAll('.added tbody')) seatAll(tbody);  // rows were moved: bottles back together
 }
-// 病史 dialog pictures: the human model (assets/body.svg, data-site; archived, see ui.BODY) and the 疾病成因 boxes (data-cause)
-function pick(e) {  // click on a picture -> fill in 疾病定位 / 疾病成因
-  const el = e.target.closest('[data-site], [data-cause]');
+// The human model in the 病史 dialog (assets/body.svg, data-site), archived, see ui.BODY
+function pick(e) {  // a click on it -> 疾病定位
+  const el = e.target.closest('[data-site]');
   if (!el) return;
-  const name = 'site' in el.dataset ? 'site' : 'cause', input = e.currentTarget.closest('form').elements[name];
-  input.value = el.dataset[name];
+  const input = e.currentTarget.closest('form').elements.site;
+  input.value = el.dataset.site;
   show(input);
 }
 function show(input) {  // highlight the pictures that match what is in the input

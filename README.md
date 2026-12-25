@@ -86,9 +86,11 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 
 ## Using the keyboard
 
-- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). With the cursor in no text box it
+- **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). **Enter twice quickly** saves and closes the 病史 window from
+  anywhere in it. With the cursor in no text box, one Enter
   closes the 病史 window, or goes back one page if none is open. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
-- **⌘ ←** saves and goes one layer up: 病史 window → its patient → main page. **⌘ →** goes back down the same way. Both can be changed in 设置, 快捷键.
+- **⌘ ←** saves and goes one layer up: 病史 window → its patient → main page. **⌘ →** goes back down the same way.
+- **⌘ ↑ / ⌘ ↓**: the same patient's 病史 before / after this one. **⌥ ← / ⌥ →**: the patients in the other tabs. All can be changed in 设置, 快捷键.
 - Every patient opened gets a **tab** at the top. Switching saves, and coming back opens the same window at the same place.
 - **编辑药品** and **编辑联合用药** save when you leave them. **另存为新…** makes a new one instead and leaves the old one as it was:
   open 炎1, change it, name it 炎2.
@@ -108,6 +110,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - 体重, and tabs to keep several patients open; the shortcuts one layer up and down
 - drug pickers with what is found beside what is added, the same drug in several bottles, and bottle cards edited on the spot
 - 目前治疗 for each 基础疾病
+- several measurements of each vital sign in a 病史, each with its time (Enter saves one)
 - the main page's 今日未结账: today's patients who have not paid, numbered from 1 each day
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
 - 护士站: age, sex, weight, 重 for 重症, 护士站提示 and 过敏提示 as coloured circles (糖, 前, 青 …), the fluid first, and a message saying what changed when the doctor edits a sent IV

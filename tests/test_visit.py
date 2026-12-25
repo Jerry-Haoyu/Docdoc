@@ -14,11 +14,11 @@ with db:
     db.execute("INSERT INTO choice(id, kind, name) VALUES(10, 'surgery', '清创缝合')")
 lines = lambda: db.execute("SELECT drug_id, qty, price, fluid, fluid_ml FROM rx ORDER BY drug_id").fetchall()
 
-assert save_visit({"id": "1", "site": "呼吸系统", "cause": "感染性", "note": "咳嗽", "t1": "on", "n1": "2", "f1": "0", "m1": "250", "o10": "on", "p10": "80", "n2": "5"}) == "/p?id=1&v=1"
+assert save_visit({"id": "1", "site": "呼吸系统", "note": "咳嗽", "t1": "on", "n1": "2", "f1": "0", "m1": "250", "o10": "on", "p10": "80", "n2": "5"}) == "/p?id=1&v=1"
 assert lines() == [(1, 2, 10, 0, 250)]  # 布洛芬 has a quantity but no tick: not prescribed
 db.execute("UPDATE drug SET price = 99 WHERE id = 1")  # price changes after prescribing
 save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "改", "t1": "on", "n1": "3", "f1": "1", "m1": "500", "t2": "on", "n2": "12", "p10": "80"})  # edit: o1 unticked = surgery removed
-assert db.execute("SELECT site, cause, note FROM visit").fetchone() == ("皮肤", "", "诊断：改")
+assert db.execute("SELECT site, note FROM visit").fetchone() == ("皮肤", "诊断：改")
 assert lines() == [(1, 3, 99, 1, 500), (2, 12, 1, None, None)]  # not paid yet: today's price
 assert db.execute("SELECT COUNT(*) FROM op").fetchone() == (0,)
 save_visit({"id": "1", "v": "1", "t1": "on", "n1": "3", "t2": "on", "n2": "12"})  # IV fluid left on 默认
@@ -130,17 +130,28 @@ for odd in ({"b31": "2"}, {"b31": "33"}, {"b31": "31"}):  # into a drug that's n
 save_visit({"id": "1", "v": str(bv), "t1": "on", "n1": "2", "b1": "31", "t31": "on", "n31": "5", "b31": "1"})  # each in the other's: no loop
 assert sorted(db.execute("SELECT drug_id, bottle FROM rx WHERE visit_id=?", (bv,)).fetchall()) in ([(1, 31), (31, None)], [(1, None), (31, 1)])
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (bv,))  # out of the way of the checks below
+# 疾病成因, no longer asked: an old one is kept, not shown
+db.execute("UPDATE visit SET cause = '感染性' WHERE id = 1"); save_visit({"id": "1", "v": "1", "site": "皮肤", "note": "改", "t1": "on", "n1": "3"})
+assert db.execute("SELECT cause FROM visit WHERE id = 1").fetchone() == ("感染性",) and "感染性" not in visit_card(1)
 # vital signs: empty = 未测量; out of range or half a blood pressure refused
 from emr.pages.patient import patient_page, vitals_cards
-vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])
-assert db.execute("SELECT temp, pulse, spo2, glucose, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (38.5, 96, None, 7.8, 130, 85)
-shown = lambda i, **k: re.findall(r"<p>(.*?)</p>", vitals_cards(i, **k))
-assert shown(vid) == ["体温 <b>38.5°C</b>", "血氧饱和度 <small>未测量</small>", "脉搏 <b>96次/分</b>", "血糖 <b>7.8mmol/L</b>", "收缩压 <b>130mmHg</b>", "舒张压 <b>85mmHg</b>"]
-assert vitals_cards(vid).count("<svg") == vitals_cards(vid, edit=True).count("<svg") == 4 and "<input" not in vitals_cards(vid) and shown(vid, edit=True) == []
-save_visit({"id": "1", "v": str(vid), "spo2": "97"})  # edit: the others now 未测量
-assert db.execute("SELECT temp, pulse, spo2, bp_sys, bp_dia FROM visit WHERE id=?", (vid,)).fetchone() == (None, None, 97, None, None)
-assert 'name=spo2 type=number step=1 min=50 max=100 placeholder="未测量" value="97"' in patient_page({"id": "1", "v": str(vid), "edit": "1"})
-assert 'name=glucose type=number step=0.1 min=1 max=35 placeholder="未测量" value=""' in patient_page({"id": "1", "v": str(vid), "edit": "1"})
+vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])  # typed, no Enter: measured now
+read = lambda i=None: db.execute("SELECT temp, pulse, spo2, glucose, bp_sys, bp_dia FROM vital WHERE visit_id=? ORDER BY at, id", (i or vid,)).fetchall()
+assert read() == [(38.5, None, None, None, None, None), (None, 96, None, None, None, None), (None, None, None, 7.8, None, None), (None, None, None, None, 130, 85)]
+table = lambda **k: [re.sub("<[^>]+>", "|", x) for x in re.findall(r"<tr><td>(.*?)(?=<tr>|</tbody>)", vitals_cards(vid, **k))]
+assert vitals_cards(vid).count("<svg") == vitals_cards(vid, edit=True).count("<svg") == 4 and "<input" not in vitals_cards(vid) and vitals_cards(0).count("未测量") == 6
+today = db.execute("SELECT date(created) FROM visit WHERE id=?", (vid,)).fetchone()[0]
+several = {"id": "1", "v": str(vid), "vital7": f"{today} 14:30 temp=37.2", "vital2": f"{today} 08:05 temp=39", "vital3": f"{today} 09:00 bp_sys=120 bp_dia=80"}
+save_visit(several); assert table() == ["08:05||39|°C", "14:30||37.2|°C", "09:00||120|mmHg||80|mmHg"]  # by time
+again = dict(re.findall(r'name=(vital\d+) value="([^"]+)"', patient_page({"id": "1", "v": str(vid), "edit": "1"})))
+save_visit({"id": "1", "v": str(vid), **again}); assert len(again) == 3 and len(table()) == 3  # as the window sends them back
+save_visit({"id": "1", "v": str(vid), "vital1": "2020-01-02 10:00 spo2=97"}); assert table() == ["01-02 10:00||97|%|"]  # another day: said
+for bad in ("14:30 temp=37", "2025-02-30 14:30 temp=37", f"{today} 14:30 temp=385", f"{today} 14:30 bp_sys=120", f"{today} 14:30 note=3", f"{today} 14:30", f"{today} 14:30 temp=3.7.1"):
+    try:
+        save_visit({"id": "1", "v": str(vid), "vital1": bad}); raise AssertionError(bad)
+    except (ValueError, KeyError):
+        pass
+assert len(table()) == 1  # nothing lost by those
 for bad in ({"id": "1", "temp": "385"}, {"id": "1", "spo2": "101"}, {"id": "1", "bp_sys": "120"}, {"id": "1", "glucose": "56"}):
     try:
         save_visit(bad)  # typo / over 100% / 收缩压 without 舒张压

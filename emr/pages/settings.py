@@ -84,15 +84,15 @@ def save_colors(f):  # POST /settings/colors: c<index in FLUIDS> = #rrggbb
     return "/settings"
 
 
-def save_keys(f):  # POST /settings/keys: home / back, e.g. Meta+ArrowLeft; or reset
+def save_keys(f):  # POST /settings/keys: one for each of KEYS, e.g. Meta+ArrowLeft; or reset
     keys = {} if "reset" in f else {k: f[k] for k in KEYS}
     for x in keys.values():
         if not re.fullmatch(r"(?=(Meta|Control|Alt)\+|(Shift\+)?F\d)(Meta\+)?(Control\+)?(Alt\+)?(Shift\+)?[A-Z][A-Za-z0-9]{1,20}", x):
             raise ValueError("快捷键要带 ⌘、⌃ 或 ⌥")
     if len(set(keys.values())) < len(keys):
-        raise ValueError("两个快捷键不能相同")
+        raise ValueError("快捷键不能相同")
     with db:
-        db.execute("DELETE FROM setting WHERE key IN ('key_home', 'key_back')")
+        db.executemany("DELETE FROM setting WHERE key=?", [("key_" + k,) for k in KEYS])
         db.executemany("INSERT INTO setting VALUES(?,?)", [("key_" + k, x) for k, x in keys.items()])
     return "/settings"
 
