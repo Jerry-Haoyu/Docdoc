@@ -77,6 +77,8 @@ html = p.queue(); assert (html.count(" data-due"), html.count(" data-open"), htm
 db.execute("UPDATE visit SET paid = ? WHERE id IN (1, 2)", (ago(-1),)); assert [r[1] for r in p.settled()] == [2, 1, 4] and not {1, 2, 4} & set(off())
 db.execute("INSERT INTO visit(id, patient_id, created) VALUES(20, 2, ?)", (f"{date.today()} 00:00",)); assert [r[1] for r in p.settled()] == [1, 4] and 2 in off()
 db.execute("UPDATE visit SET deleted = 1 WHERE id = 1"); assert [r[1] for r in p.settled()] == [4]
+for i, late in ((31, 12), (32, 20), (33, 0), (34, -13)): add(i, done=105 + late)  # within 15 minutes of now: alike, so by number, not the nearest first; 20 late comes after them
+assert list(off())[:4] == [31, 33, 34, 32], off()
 assert 'href="/drugs"' not in portal({}) and "<dialog" not in portal({})  # in 设置 now
 from emr.pages.settings import save_flow, settings_page  # 输液速度
 save_flow({"flow": "6"}); assert off()[3] == 5 and 'value="6"' in settings_page({})  # 450ml: 75m + 5, 75 gone

@@ -93,6 +93,7 @@ def people(weeks):  # in the data panel, under pie() and weekly(): 年龄 and �
 FLOW = 3  # ml a minute, about 60 drops; until 设置 says otherwise
 BOTTLE = 250  # ml, of a bottle whose volume is left to the nurse (默认)
 EXTRA = 5  # minutes on top
+NEAR = timedelta(minutes=15)  # either side of that time: it is only a guess, so all within this half hour rank alike
 
 
 def comeback(vid, done):  # done: when the nurse started the IV; + volume / flow + EXTRA. None: no IV running
@@ -103,8 +104,8 @@ def comeback(vid, done):  # done: when the nurse started the IV; + volume / flow
 
 
 def waiting():
-    """The data panel's first page, 未结账: today's patients who have not paid, each with their number of the day. First those whose IV runs, the
-    nearer to now they are expected back (before or after alike) the higher; then the others by number, 已关闭 last: both without a time."""
+    """The data panel's first page, 未结账: today's patients who have not paid, each with their number of the day. First those whose IV runs: all
+    expected back within NEAR of now, by number; the rest the nearer to now (before or after alike) the higher. Then the others by number, 已关闭 last: both without a time."""
     with db:  # numbers from 1 every day, in the order of the day's first 病史; once given, a patient keeps it for the day
         db.execute("""INSERT INTO ticket(day, number, patient_id) SELECT date('now', 'localtime'),
             (SELECT COALESCE(MAX(number), 0) FROM ticket WHERE day = date('now', 'localtime')) + ROW_NUMBER() OVER (ORDER BY MIN(v.id)), v.patient_id
@@ -117,7 +118,7 @@ def waiting():
         WHERE t.day = date('now', 'localtime') AND NOT p.deleted ORDER BY t.number""").fetchall():
         closed = state(sent, done, paid, edited) == 4
         due = comeback(vid, done)
-        rows.append(((0, abs(now - due)) if due else (1 + closed, who[0]), (*who, vid, due, sent, done, paid, edited)))
+        rows.append(((0, max(abs(now - due), NEAR), who[0]) if due else (1 + closed, who[0]), (*who, vid, due, sent, done, paid, edited)))
     return [row for _, row in sorted(rows, key=lambda x: x[0])]
 
 

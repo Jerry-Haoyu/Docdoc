@@ -117,7 +117,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - 目前治疗 for each 基础疾病
 - several measurements of each vital sign in a 病史, each with its time (Enter saves one), in its window or right on the patient's page
 - the main page's 今日病人: today's patients, numbered from 1 each day, in two rows: 已结账, and 未结账
-- 未结账 and the tabs in the order patients are expected back to pay, from when the nurse started their IV (输液速度 is in 设置); a tab closes once its patient paid or the 病史 closed
+- 未结账 and the tabs in the order patients are expected back to pay, from when the nurse started their IV (输液速度 is in 设置), all within 15 minutes of now ranking alike; a tab closes once its patient paid or the 病史 closed
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
 - 护士站: tap a card when the IV is set up; in 历史, tap one for the patient's earlier 处方 (fetched each time, not kept on the phone)
 - 护士站, 查询病人: any patient's 处方 by date, not only the IV; nothing else of their 病史
