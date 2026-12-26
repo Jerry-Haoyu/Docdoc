@@ -240,8 +240,22 @@ db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (av,))
 from emr.pages.patient import delete_visit, edit_diseases
 add_patient({"id": "1", "name": "王芳", "sex": "女", "age": "30", "phone": "138", "address": "新地址", "origin": "山东济南"})
 assert db.execute("SELECT name, sex, dob, phone, address FROM patient WHERE id = 1").fetchone() == ("王芳", "女", str(date.today().year - 30), "138", "新地址")
-assert 'name=origin size=40 value="山东济南"' in patient_page({"id": "1", "info": "1"}) and "籍贯：山东济南" in patient_page({"id": "1"})
+assert re.search('name=origin [^>]*value="山东济南"', patient_page({"id": "1", "info": "1"})) and "籍贯：山东济南" in patient_page({"id": "1"})
 assert 'value="30"' in patient_page({"id": "1", "info": "1"}) and 'value="新地址"' in patient_page({"id": "1", "info": "1"})
+# 身高, 职业, 工作单位; where patients live and come from, without the street and number, is suggested for the next one
+q = add_patient({"name": "丁", "height": "170", "weight": "65", "job": "教师", "employer": "小学", "address": "济南市历城区港沟镇神武村12号", "origin": "山东济南"}).split("=")[1]
+assert "身高：170cm · 体重：65kg · BMI：22.5" in patient_page({"id": q}) and "职业：教师 · 工作单位：小学" in patient_page({"id": q})
+from emr.search import match
+import json
+found = lambda text: json.loads(match({"kind": "areas", "q": text})[0])
+assert found("港沟") == found("jinan")[:1] == ["济南市历城区港沟镇神武村"] and found("sdjn") == ["山东济南"]
+assert patient_page({}).count('<tr data-id="济南市历城区港沟镇神武村">') == 2  # under 住址 and 籍贯
+add_patient({"id": q, "name": "丁", "address": "历城区王舍人镇8号"}); assert found("港沟") == [] and found("王舍人") == ["历城区王舍人镇"]  # moved
+for bad in ("0", "1.7", "nan"):
+    try: add_patient({"name": "x", "height": bad}); raise AssertionError(bad)
+    except ValueError: pass
+delete_patient({"id": q})
+assert found("王舍人") == []
 # 药物过敏 sits beside 基础疾病, each with its own list
 with db:
     db.execute("INSERT INTO choice(id, kind, name) VALUES(20, 'allergy', '青霉素'), (21, 'disease', '高血压')")

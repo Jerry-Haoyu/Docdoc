@@ -25,6 +25,20 @@ VITALS = [("temp", "体温", "°C", 0.1, 30, 45), ("spo2", "血氧饱和度", "%
 STATES = [("等待治疗", "orange"), ("等待注射", "orange"), ("治疗中", "blue"), ("已完成", "green"), ("已关闭·未结账", "gray")]
 CLOSE_AFTER = 20  # minutes without an edit until an unpaid 病史 counts as closed, see state()
 
+
+
+# ponytail: goes by the characters an address's levels end in, not by a list of real places; a wrong guess only makes an odd suggestion
+AREA = re.compile(r"""[^\d]*(?:[^\d](?:省|市(?!场)|(?<!小)区|县|旗|州|街道|社区
+    |[镇乡](?![市江宁])|[村庄屯寨](?![市民]))(?!\d*(?:路|街(?!道)|大街|大道|巷|胡同|桥)))""", re.X)
+
+
+def area(text):  # 山东省济南市历城区港沟镇神武村12号 -> 山东省济南市历城区港沟镇神武村: an address down to its 村 / 镇, no street or number; None = no place in it
+    text = re.sub(r"[^\w·]", "", text or "")
+    if m := AREA.match(text):
+        return m[0]
+    return None if not text or re.search(r"\d|[路街巷号楼室]", text) else text  # 山东济南: as it is
+
+
 DB_PATH = os.environ.get("EMR_DB") or str(Path.home() / "小诊所数据" / "clinic.db")
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
 db = sqlite3.connect(DB_PATH, check_same_thread=False)  # the server's threads use it one at a time (__main__.LOCK)
@@ -115,9 +129,16 @@ for table, column, decl in [
         ("combo", "price", "REAL"),                            # 自定价; NULL = 药价合计 + fee
         ("combo", "fee", "REAL NOT NULL DEFAULT 0"),           # 操作费, added to 药价合计
         ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # id of the 自定价 联合用药 (visit_combo) paying for it; 0 = itself
+        ("patient", "height", "REAL"),                         # cm; NULL = 未填写
+        ("patient", "job", "TEXT"), ("patient", "employer", "TEXT"),  # 职业, 工作单位
+        ("patient", "area", "TEXT"), ("patient", "origin_area", "TEXT"),  # area() of 住址 / 籍贯, which their boxes suggest (search.AREAS)
         *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia", "glucose"))]:  # old: one measurement per 病史, before vital; kept, only read once below
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        if source := {"area": "address", "origin_area": "origin"}.get(column):  # once, on upgrade: from the patients there are
+            with db:
+                db.executemany(f"UPDATE patient SET {column} = ? WHERE id = ?",
+                               [(area(text), i) for i, text in db.execute(f"SELECT id, {source} FROM patient").fetchall()])
         if (table, column) == ("rx", "unit"):  # once, on upgrade: old lines keep the unit their drug has today
             with db:
                 db.execute("UPDATE rx SET unit = (SELECT unit FROM drug WHERE drug.id = rx.drug_id)")

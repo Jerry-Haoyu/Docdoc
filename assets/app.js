@@ -20,8 +20,25 @@ async function search(input) {
   for (const row of all) row.hidden = true;
   for (const row of rows) if (row.parentNode === tbody) { row.hidden = false; tbody.append(row); }
   if (ids && picker) tbody.closest('.scroll').scrollTop = 0;
-  mark(input, best);
+  mark(input, input.closest('.areas') && !/^[a-z' ]+$/i.test(q) ? null : best);  // an address typed in Chinese stays as typed, unless ↓ or a click chooses
 }
+function setArea(button) {  // a place chosen for 住址 / 籍贯: in its box, the street and number to be typed after it
+  const input = button.closest('.areas').querySelector('input');
+  input.value = button.textContent;
+  input.n = (input.n || 0) + 1;  // an answer still on its way is too late
+  mark(input, null);
+  for (const row of button.closest('tbody').rows) row.hidden = true;
+  input.dispatchEvent(new Event('change'));  // the map
+}
+// BMI beside 身高 and 体重: 🔺 above, 🔻 below, ✅ within the Chinese adult range (WS/T 428: 18.5 to under 24). A child's range goes by age: only the number
+function showBmi(form) {
+  const {height, weight, age, dob} = form.elements, bmi = Math.round(weight.value / (height.value / 100) ** 2 * 10) / 10;
+  const ok = height.value && weight.value && height.validity.valid && weight.validity.valid;
+  const grown = new Date(); grown.setFullYear(grown.getFullYear() - 18);
+  const child = dob.value ? new Date(dob.value) > grown : age.value && age.value < 18;
+  form.querySelector('.bmi output').textContent = !ok ? '' : bmi.toFixed(1) + (child ? ' 未满18岁，不按成人标准' : bmi >= 24 ? ' 🔺 偏高' : bmi < 18.5 ? ' 🔻 偏低' : ' ✅');
+}
+document.addEventListener('DOMContentLoaded', () => document.querySelectorAll('.person').forEach(showBmi));
 // Any search box: Enter chooses the marked entry, the best match unless ↑ ↓ moved the mark (which they also do in an unsearched list)
 function entries(input) {
   const rows = [...document.getElementById(input.dataset.tbody).rows].filter(row => row.dataset.id && !row.hidden);
@@ -49,6 +66,7 @@ function searchKey(e) {  // -> was the key for the search box?
   const input = e.target;
   if (e.key === 'Enter') {
     if (!input.value.trim() && !input.at) return false;
+    if (input.closest('.areas') && !input.at && (!/^[a-z' ]+$/i.test(input.value) || input.hits && !input.hits.length)) return false;  // as typed: on to the next box
     if (!e.repeat) choosing = choose(input);
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const rows = entries(input), i = rows.indexOf(input.at);
@@ -725,7 +743,7 @@ document.addEventListener('keydown', e => {  // Enter: on to the next box of the
   }
   // the last box: Enter adds a line, or sends a plain form (设置, 新病人); never one that saves itself, or has drugs to tick
   // (nor from a search box: that would press the form's first button, a ✕)
-  if (next || !from.matches('textarea') && scope.querySelector('.pick, .saved, .ask')) e.preventDefault();
+  if (next || !from.matches('textarea') && scope.querySelector('.pick, .saved, .ask:not(.areas)')) e.preventDefault();
   if (!next || e.repeat) return;  // repeat: held down
   next.focus();
   if (next.matches('input')) next.select();  // as Tab does
@@ -1040,6 +1058,7 @@ async function locate(input) {
       if (n) await new Promise(wait => setTimeout(wait, 1100));
       const [hit] = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=zh'
                                        + near + '&q=' + encodeURIComponent(text))).json();
+      if (input.value.trim() !== q) return;  // changed since: that one is being looked up
       if (hit) {
         if (spot.lat) { spot.lat.value = hit.lat; spot.lon.value = hit.lon; }
         drawMap(box.querySelector('.map'), +hit.lat, +hit.lon);

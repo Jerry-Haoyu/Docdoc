@@ -4,7 +4,7 @@ import datetime as dt, os, random
 if os.path.exists("test.db"):
     os.remove("test.db")
 os.environ["EMR_DB"] = "test.db"
-from emr.db import FLUIDS, db  # creates test.db with the app's schema
+from emr.db import FLUIDS, area, db  # creates test.db with the app's schema
 
 random.seed(1)
 now = dt.datetime.now().replace(microsecond=0)
@@ -43,7 +43,9 @@ DIAGNOSES = [  # 诊断, 疾病定位; repeats = more common
     ("手部割伤，清创缝合", "皮肤"), ("湿疹", "皮肤"), ("体表肿物", "皮肤"),
     ("尿路感染", "泌尿与生殖"), ("高血压复诊，血压偏高", "循环系统"),
     ("2型糖尿病复诊", "内分泌"), ("偏头痛", "神经系统"), ("头痛乏力", "其他")]
-ADDRESSES = ["朝阳区建国路", "海淀区中关村大街", "东城区王府井", "西城区金融街", "丰台区方庄", "通州区新华大街"]
+ORIGINS = ["山东省济南市历城区港沟镇神武村", "河北省保定市易县", "河南省新乡市", "四川省成都市", "江苏省镇江市丹徒区"]
+JOBS = [("教师", "实验小学"), ("司机", "公交公司"), ("农民", None), ("退休", None), ("会计", "建筑公司")]
+ADDRESSES = ["通州区宋庄镇小堡村", "朝阳区建国路", "海淀区中关村大街", "东城区王府井", "西城区金融街", "丰台区方庄", "通州区新华大街"]
 SURNAMES, GIVEN = "王李张刘陈杨黄赵吴周徐孙马朱胡郭何林罗高", ["伟", "芳", "娜", "敏", "静", "强", "磊", "洋", "艳", "勇",
                                                             "军", "杰", "娟", "涛", "明", "超", "秀英", "丽", "霞", "平"]
 IV_IDS = [i + 1 for i, d in enumerate(DRUGS) if d[3] == 1]
@@ -86,7 +88,11 @@ with db:
         pid = db.execute("INSERT INTO patient(name, sex, dob, phone, address) VALUES(?,?,?,?,?)",
                          (name, random.choice("男女"), str(dob), f"138{random.randint(0, 99999999):08d}",
                           random.choice(ADDRESSES) + f"{random.randint(1, 200)}号")).lastrowid
-        db.executemany("INSERT INTO patient_disease VALUES(?,?)", [(pid, c) for c in random.sample(disease_ids, random.choice([0, 0, 1, 2]))])
+        address, = db.execute("SELECT address FROM patient WHERE id=?", (pid,)).fetchone()
+        origin = random.choice(ORIGINS)
+        db.execute("UPDATE patient SET origin=?, area=?, origin_area=?, height=?, weight=?, job=?, employer=? WHERE id=?",
+                   (origin, area(address), area(origin), random.randint(150, 185), random.randint(45, 90), *random.choice(JOBS), pid))
+        db.executemany("INSERT INTO patient_disease(patient_id, choice_id) VALUES(?,?)", [(pid, c) for c in random.sample(disease_ids, random.choice([0, 0, 1, 2]))])
         pids.append(pid)
     for pid in pids:  # past visits over the last 8 weeks, more of them recently; all finished and paid
         ago = 1 + int(54 * random.random() ** 1.5)

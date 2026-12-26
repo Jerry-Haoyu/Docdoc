@@ -12,8 +12,12 @@ from pypinyin import lazy_pinyin
 from .db import db
 
 COMBO_DRUGS = "(SELECT group_concat(d.name, ' ') FROM combo_drug JOIN drug d ON d.id = drug_id WHERE combo_id = combo.id)"
+# every place patients live in or come from, the most common first; its name is its id too (area() leaves no quotes in it)
+AREAS = """SELECT a, a, NULL FROM (SELECT area a FROM patient WHERE NOT deleted UNION ALL SELECT origin_area FROM patient WHERE NOT deleted)
+    WHERE a IS NOT NULL GROUP BY a ORDER BY COUNT(*) DESC, a"""
 SOURCES = {  # what each search box searches: (id, text, text) rows
     "patients": "SELECT id, name, phone FROM patient WHERE NOT deleted",
+    "areas": AREAS,
     "drugs": "SELECT id, name, maker FROM drug WHERE NOT deleted",
     "surgeries": "SELECT id, name, NULL FROM choice WHERE kind = 'surgery' AND NOT deleted",
     "disease": "SELECT c.id, c.name, k.name FROM choice c LEFT JOIN choice k ON k.id = c.class_id AND NOT k.deleted WHERE c.kind = 'disease' AND NOT c.deleted",

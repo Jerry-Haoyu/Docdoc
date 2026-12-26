@@ -108,6 +108,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - working by keyboard: Enter from box to box, to finish, and back
 - 总量 for units that are amounts themselves (160万 × 4 = 640万)
 - 另存为新药品 / 联合用药, and editing a 联合用药 straight from a 病史
+- 新病人: 身高, BMI (compared with the Chinese adult range), 职业, 工作单位; 住址 and 籍贯 suggest the places (down to the 村 / 镇) of the patients there are, by Chinese or pinyin
 - 体重, and tabs to keep several patients open; the shortcuts one layer up and down
 - drug pickers with what is found beside what is added, the same drug in several bottles, and bottle cards edited on the spot
 - 目前治疗 for each 基础疾病

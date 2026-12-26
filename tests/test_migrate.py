@@ -12,13 +12,20 @@ CREATE TABLE drug(id INTEGER PRIMARY KEY, name TEXT NOT NULL, maker TEXT, unit T
 CREATE TABLE rx(id INTEGER PRIMARY KEY, visit_id INTEGER NOT NULL, drug_id INTEGER NOT NULL,
     qty REAL NOT NULL, price REAL NOT NULL, fluid INTEGER, fluid_ml INTEGER);
 INSERT INTO drug(name, unit) VALUES('头孢', 'g');
-INSERT INTO patient(name) VALUES('王芳'); INSERT INTO combo(name) VALUES('炎1');
+INSERT INTO patient(name, address) VALUES('王芳', '济南市历城区港沟镇神武村12号'); INSERT INTO combo(name) VALUES('炎1');
 INSERT INTO rx(visit_id, drug_id, qty, price) VALUES(1, 1, 2, 10);""")
 old.close()
 os.environ["EMR_DB"] = str(path)
 from emr.db import db
 
 assert db.execute("SELECT name, deleted, no_disease, no_allergy, history, origin FROM patient").fetchall() == [("王芳", 0, 0, 0, None, None)]  # 未填写
+assert db.execute("SELECT area, origin_area FROM patient").fetchall() == [("济南市历城区港沟镇神武村", None)]  # read from the old addresses
+from emr.db import area
+for text, want in {"山东省济南市历城区港沟街道神武村12号": "山东省济南市历城区港沟街道神武村", "海淀区中关村大街5号": "海淀区", "朝阳区建国路88号": "朝阳区",
+                   "河南省新乡市": "河南省新乡市", "江西省景德镇市珠山区": "江西省景德镇市珠山区", "江苏镇江": "江苏镇江", "河北省石家庄市": "河北省石家庄市",
+                   "历城区幸福小区3号楼": "历城区", "易县 港沟镇政府": "易县港沟镇", "神武村民委员会": "神武村民委员会", "山东济南": "山东济南",
+                   "建国路12号": None, "": None, None: None, "12号": None, '历城区"><b>村': "历城区b村"}.items():
+    assert area(text) == want, (text, area(text))
 assert db.execute("SELECT name, group_id, price, fee FROM combo").fetchall() == [("炎1", None, None, 0)]  # 药价合计, no fee: as before
 assert db.execute("SELECT qty, price, covered, unit, dose FROM rx").fetchall() == [(2, 10, 0, "g", None)]  # keeps reading "2g"
 assert db.execute("SELECT unit, dose, count FROM drug").fetchall() == [("g", None, None)]

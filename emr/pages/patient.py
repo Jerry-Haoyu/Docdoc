@@ -5,34 +5,55 @@ from datetime import date, datetime, timedelta
 
 from . import photo
 
-from ..db import FLUIDS, HISTORY, PAY_METHODS, LINE, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, change, db, fluid_color, one, setting, state
+from ..db import FLUIDS, HISTORY, PAY_METHODS, LINE, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, area, change, db, fluid_color, one, setting, state
+from ..search import AREAS
 from ..ui import NO_ENTER, SAVED, age, dose, esc, map_box, measured, num, options, page, search_box, tag
 from .drug import new_drug_dialog
 from .nurse import HEAVY, bottles, changed, iv_queue, who
 from .rx import amount, drug_pickers, fluid_boxes, picker, row, split, ticked_drugs
 
 
-def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, name, sex, dob, phone, address, origin, weight)
-    pid, name, sex, dob, phone, address, origin, weight = p or (None, name, None, "", "", "", "", None)
+INFO = ["name", "sex", "dob", "phone", "address", "origin", "weight", "height", "job", "employer"]  # patient's columns in patient_form()
+ICONS = {  # beside the rows of patient_form, 48 x 48
+    "body": '<g fill="#9ca3af"><circle cx="24" cy="6" r="5"/><path d="M18 13h12q4 0 4 4v13h-4V19h-1v27h-4V31h-2v15h-4V19h-1v11h-4V17q0-4 4-4z"/></g>',
+    "map": '<path d="M3 6l13 5v33L3 39zM17.5 11l13-5v33l-13 5zM32 6l13 5v33l-13-5z"/><path d="M6 34l9 2 5-15 8 6 7 1 3-9M36 13l5 5m0-5l-5 5" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="3 2"/>',
+    "work": '<path d="M16 12V6h16v6h9q4 0 4 4v22q0 4-4 4H7q-4 0-4-4V16q0-4 4-4zm4 0h8v-2h-8z" fill-rule="evenodd"/>',
+    "phone": '<path d="M15 2h18q3 0 3 3v38q0 3-3 3H15q-3 0-3-3V5q0-3 3-3zm-1 7v29h20V9zm7-4v1.5h6V5z" fill-rule="evenodd"/>'}
+ICONS = {k: f'<svg viewBox="0 0 48 48">{shapes}</svg>' for k, shapes in ICONS.items()}
+
+
+def area_box(title, name, value, rows, more=""):  # 住址 / 籍贯: free text, with the places of all patients (search.AREAS) to choose from, see search() in app.js
+    return (f'''<div class="ask areas"><label>{title}：<input class=search name={name} data-kind=areas data-tbody={name}rows autocomplete=off placeholder="🔍 汉字 / 拼音"
+        oninput="filter(this)" onfocus="filter(this)"{more} value="{esc(value or "")}"></label>
+        <div class=scroll tabindex=-1><table onmousedown="event.preventDefault()"><tbody id={name}rows>{rows}</tbody></table></div></div>''')
+
+
+def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, *INFO)
+    pid, name, sex, dob, phone, address, origin, weight, height, job, employer = p or (None, name, *[None] * 9)
     near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""  # the address map looks near the clinic
     only_age = len(dob or "") == 4  # just a birth year: show it as an age
     auto = f' data-autosave=on data-back="/p?id={pid}"' if pid else ""
-    return page(f'<a class=back href="{f"/p?id={pid}" if pid else "/"}">← 返回</a><form class=card method=post action=/patient{auto}>'
+    rows = "".join(f'<tr data-id="{esc(a)}"><td><button type=button tabindex=-1 onclick="setArea(this)">{esc(a)}</button>' for a, *_ in db.execute(AREAS))
+    line = lambda icon, boxes: f"<div class=line-of><i>{ICONS.get(icon, icon)}</i>{boxes}</div>"
+    return page(f'<a class=back href="{f"/p?id={pid}" if pid else "/"}">← 返回</a><form class="card person" method=post action=/patient{auto} oninput="showBmi(this)">'
                 f'{f"<input type=hidden name=id value={pid}>" if pid else ""}<h2>{"修改信息 " + SAVED if pid else "新病人"}</h2>'
-                f'<label>姓名 <input name=name required{"" if pid or name else " autofocus"} value="{esc(name)}"></label>'
-                f'<label>性别 <select name=sex>{options([("男", "男"), ("女", "女")], sex)}</select></label>'
-                f'<label>年龄 <input class=qty name=age{" autofocus" if name and not pid else ""} type=number min=0 max=149 value="{age(dob) if only_age else ""}"> 岁　'
-                f'或 出生日期 <input name=dob type=date value="{"" if only_age else esc(dob or "")}"></label>'
-                f'<label>体重 <input class=qty name=weight type=number step=any min=0.5 max=300 value="{num(weight) if weight else ""}"> kg</label>'
-                f'<label>电话 <input name=phone type=tel value="{esc(phone or "")}"></label>'
-                f'<label>住址 <input name=address size=40 onchange="locate(this)" data-near="{esc(near)}" value="{esc(address or "")}"></label>'
-                f'<label>籍贯 <input name=origin size=40 value="{esc(origin or "")}"></label>'
-                f'{map_box()}{"" if pid else "<button>创建</button>"}</form>')
+                + line("🆔", f'<label>姓名：<input name=name required{"" if pid or name else " autofocus"} value="{esc(name)}"></label>'
+                    f'<label>性别：<select name=sex>{options([("男", "男"), ("女", "女")], sex)}</select></label>'
+                    f'<label>年龄：<input name=age{" autofocus" if name and not pid else ""} type=number min=0 max=149 value="{age(dob) if only_age else ""}"> 岁'
+                    f'<small>或生日</small><input name=dob type=date value="{"" if only_age else esc(dob or "")}"></label>')
+                + line("body", f'<label>身高：<input name=height type=number step=any min=30 max=250 value="{num(height) if height else ""}"> cm</label>'
+                    f'<label>体重：<input name=weight type=number step=any min=0.5 max=300 value="{num(weight) if weight else ""}"> kg</label>'
+                    '<div class=bmi><small>自动计算</small>BMI <output></output></div>')
+                + line("map", area_box("住址", "address", address, rows, f' onchange="locate(this)" data-near="{esc(near)}"') + area_box("籍贯", "origin", origin, rows) + map_box())
+                + line("work", f'<label>职业：<input name=job value="{esc(job or "")}"></label><label>工作单位：<input name=employer value="{esc(employer or "")}"></label>')
+                + line("phone", f'<label>电话：<input name=phone type=tel value="{esc(phone or "")}"></label>')
+                + f'{"" if pid else "<button class=big>创建</button>"}</form>')
 
 
 def basics(pid):  # 性别, 年龄 ... in a line
-    sex, dob, phone, address, origin, weight = one("SELECT sex, dob, phone, address, origin, weight FROM patient WHERE id=?", (pid,))
-    return f'''性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 籍贯：{esc(origin or "")} · 电话：{esc(phone or "")}'''
+    _, sex, dob, phone, address, origin, weight, height, job, employer = one(f"SELECT {', '.join(INFO)} FROM patient WHERE id=?", (pid,))
+    bmi = f" · BMI：{weight / (height / 100) ** 2:.1f}" if weight and height else ""
+    return f'''性别：{esc(sex or "")} · {age(dob)}岁 · 身高：{f"{num(height)}cm" if height else ""} · 体重：{f"{num(weight)}kg" if weight else ""}{bmi} · 住址：{esc(address or "")} · 籍贯：{esc(origin or "")} · 职业：{esc(job or "")} · 工作单位：{esc(employer or "")} · 电话：{esc(phone or "")}'''
 
 
 def about(pid):  # the patient page's first box again, to read only: on top of a 病史's window, which covers it
@@ -61,10 +82,10 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     if "id" not in q:
         return patient_form(name=q.get("name", ""))
     pid = int(q["id"])
-    row = one("SELECT name, sex, dob, phone, address, origin, weight FROM patient WHERE id=? AND NOT deleted", (pid,))
+    row = one(f"SELECT {', '.join(INFO)} FROM patient WHERE id=? AND NOT deleted", (pid,))
     if "info" in q:
         return patient_form((pid, *row))
-    name, sex, dob, phone, address, origin, weight = row
+    name = row[0]
     visits = visits_of(pid)
     vid = int(q.get("v", visits[-1][0])) if visits else None
     now = tag(state(*visits[-1][4:7], visits[-1][-1])) if visits else ""
@@ -398,13 +419,17 @@ def add_patient(f):  # POST /patient: new, or (with id) 修改信息; a birthday
     weight = float(f["weight"]) if "weight" in f else None
     if weight is not None and not 0.5 <= weight <= 300:  # also refuses nan
         raise ValueError("体重：0.5–300 kg")
-    vals = (f["name"], f.get("sex"), dob, f.get("phone"), f.get("address"), f.get("origin"), weight)
+    height = float(f["height"]) if "height" in f else None
+    if height is not None and not 30 <= height <= 250:
+        raise ValueError("身高：30–250 cm")
+    vals = {**{k: f.get(k) for k in INFO}, "name": f["name"], "dob": dob, "weight": weight, "height": height,
+            "area": area(f.get("address")), "origin_area": area(f.get("origin"))}
     with db:
         if "id" in f:
             pid = int(f["id"])
-            change("UPDATE patient SET name=?, sex=?, dob=?, phone=?, address=?, origin=?, weight=? WHERE id=? AND NOT deleted", (*vals, pid))
+            change(f"UPDATE patient SET {', '.join(k + '=?' for k in vals)} WHERE id=? AND NOT deleted", (*vals.values(), pid))
         else:
-            pid = db.execute("INSERT INTO patient(name, sex, dob, phone, address, origin, weight) VALUES(?,?,?,?,?,?,?)", vals).lastrowid
+            pid = db.execute(f"INSERT INTO patient({', '.join(vals)}) VALUES({', '.join('?' * len(vals))})", tuple(vals.values())).lastrowid
     return f"/p?id={pid}"
 
 

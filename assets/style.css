@@ -54,6 +54,15 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 .dx .heavy{grid-column:2;font-size:15px;color:#222;cursor:pointer}.dx .heavy input{width:1.2em;height:1.2em;margin:0;vertical-align:middle}
 .toasts{position:fixed;left:.5em;right:.5em;bottom:.5em;max-height:60vh;overflow:auto;z-index:5}.nurse:has(.toasts){padding-bottom:14em}.toast{display:block;width:100%;margin-top:.5em;text-align:left;background:#1f2937;border:3px solid #facc15;box-shadow:0 4px 16px #0006}.toast small{color:#d1d5db}
 .bare .wait{margin:.4em 0;padding:.6em .8em}.wait.head{display:flex}.wait>a{color:inherit}.wait button{white-space:nowrap}
+/* 新病人 / 修改信息: a line per subject, its icon, then boxes with their names inside */
+.person{padding:0 0 1em}.person h2{margin:0;padding:.8em 1em}.person>.big{display:block;width:calc(100% - 2em);margin:1em 1em 0}
+.line-of{display:grid;grid-template-columns:3.5em repeat(3,1fr);gap:1em 1.5em;align-items:center;padding:1.6em 1.5em;border-top:3px solid #d1d5db}
+.line-of>i{font:2.4em/1 sans-serif;text-align:center}.line-of svg{display:block;width:1.1em;height:1.1em;margin:auto}
+.line-of label,.bmi{display:flex;align-items:center;gap:.3em;margin:0;padding:.3em .6em;min-height:3em;border:2px solid #374151;border-radius:4px;font-weight:bold;white-space:nowrap}
+.line-of label:focus-within{border-color:#2563eb}.line-of label :is(input,select){flex:1;width:0;min-width:0;border:0;outline:0;background:none}.line-of label [name=dob]{flex:2.2}
+.bmi{position:relative;border-color:#d1d5db;color:#6b7280}.bmi small{position:absolute;left:0;bottom:100%;font-weight:normal}
+.line-of .addrmap{grid-column:2/-1}.areas .scroll:not(:has(tr:not([hidden]))){display:none!important}
+@media(max-width:900px){.line-of{grid-template-columns:3.5em 1fr}.line-of>:not(i){grid-column:2}}
 /* nurse's phone: everything large, the drugs above all */
 .nurse{font-size:20px}.nurse .head button{white-space:nowrap}.nurse b{font-size:24px}.nurse small{font-size:17px}.nurse p{font-size:22px;line-height:1.5;margin:.5em 0}
 /* a waiting patient: the card slides right off its green button (app.js) */

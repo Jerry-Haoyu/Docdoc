@@ -446,10 +446,21 @@ check('saved so, also with a 默认单位数', await ev(`[...document.querySelec
 await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click(); document.querySelector('.reuse button').click(); [...document.querySelectorAll('.reuse .box')].pop().click()`); check('使用上次相同处方: 默认 too', await open3(), [true, '', false, true]);
 await ev(`${row(3)}.querySelector('.tick').click()`); check('unticked: gone', (await open3()).slice(0, 2).concat((await open3())[3]), [false, '', false]);
 // 新病人, by keyboard only
-await open('/p'); check('新病人: on the name', await on(), 'name'); await cmd('Input.insertText', {text: '新来的'}); const steps = []; for (let i = 0; i < 6; i++) { await enter(); steps.push(await on()); }
-check('box after box', steps.join(), 'age,dob,weight,phone,address,origin'); await enter(); await sleep(900); check('and to the page of the new patient', [(await at()).startsWith('/p?id='), await ev(`document.querySelector('h2').innerText.includes('新来的')`)], [true, true]);
+await open('/p'); check('新病人: on the name', await on(), 'name'); await cmd('Input.insertText', {text: '新来的'}); const steps = []; for (let i = 0; i < 9; i++) { await enter(); steps.push(await on()); }
+check('box after box', steps.join(), 'age,dob,height,weight,address,origin,job,employer,phone'); await enter(); await sleep(900); check('and to the page of the new patient', [(await at()).startsWith('/p?id='), await ev(`document.querySelector('h2').innerText.includes('新来的')`)], [true, true]);
 await open('/p?name=' + encodeURIComponent('欧阳锋')); check('name known: on the age', await on(), 'age'); await ev(`document.querySelector('[name=sex]').focus()`); await enter(); check('from 性别 on', await on(), 'age');
 await ev(`document.activeElement.blur()`); await enter(); await sleep(900); check('cursor nowhere: made, not back home', (await at()).startsWith('/p?id='), true);
+// 籍贯: a search box that keeps what is typed; BMI
+await ev(`fetch('/patient', {method: 'POST', body: new URLSearchParams({name: '赵', origin: '济南市历城区港沟镇神武村3号'})})`); await open('/p');
+const origin = () => ev(`[document.querySelector('[name=origin]').value, [...document.querySelectorAll('#originrows tr')].filter(r => r.offsetHeight).length]`), type = async text => { await cmd('Input.insertText', {text}); await sleep(300); };
+await focus('[name=origin]'); await sleep(300); check('all places, before typing', await origin(), ['', 1]); await type('ganggou'); await photo('person.png'); await enter(); check('pinyin, Enter: chosen, list closed', [await origin(), await on()], [['济南市历城区港沟镇神武村', 0], 'origin']);
+await type('9号'); await enter(); check('the number after it, on to the next', [(await origin())[0], await on()], ['济南市历城区港沟镇神武村9号', 'job']);
+await write('[name=origin]', ''); await focus('[name=origin]'); await type('港沟'); await enter(); check('Chinese stays as typed', [(await origin())[0], await on()], ['港沟', 'job']);
+await write('[name=origin]', ''); await focus('[name=origin]'); await type('港沟'); await press('ArrowDown', 40, 0); await enter(); check('↓ chooses', (await origin())[0], '济南市历城区港沟镇神武村');
+await write('[name=origin]', ''); await focus('[name=origin]'); await type('london'); await enter(); check('nothing found: on', [(await origin())[0], await on()], ['london', 'job']);
+await write('[name=origin]', ''); await focus('[name=origin]'); await type('港沟'); const spot = await ev(`(r => [r.x + 20, r.y + r.height / 2])(document.querySelector('#originrows tr:not([hidden])').getBoundingClientRect())`); await mouse('mousePressed', spot); await mouse('mouseReleased', spot, 0); await sleep(100); check('clicked', [await origin(), await on()], [['济南市历城区港沟镇神武村', 0], 'origin']);
+const bmi = (h, w, age = '') => ev(`(f => { f.height.value = '${h}'; f.weight.value = '${w}'; f.age.value = '${age}'; showBmi(f.height.form); return document.querySelector('.bmi output').textContent; })(document.querySelector('.person').elements)`);
+check('BMI', [await bmi(170, 65), await bmi(170, 69.36), await bmi(170, 50), await bmi(170, ''), await bmi(120, 22, 7)], ['22.5 ✅', '24.0 🔺 偏高', '17.3 🔻 偏低', '', '15.3 未满18岁，不按成人标准']); await photo('person2.png');
 await open('/drugs'); await enter(); await sleep(700); check('药品: Enter goes home', await at(), '/');
 await open('/settings'); await focus('[name=address]'); await enter(); await sleep(400); check('not from a box', await at(), '/settings');
 } else if (part === 'nav') {  // between a patient's 病史, and between patients

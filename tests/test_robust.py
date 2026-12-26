@@ -53,7 +53,7 @@ VISIT = {"id": "1", "created": "2025-3-5 14:30", "rx": "1", "site": "皮肤", "n
          "c1": "on", "c2": "on", "o10": "on", "p10": "80"}
 DRUG = {"name": "新药", "route": "静脉注射", "maker": "厂", "price": "2", "cost": "1", "unit": "g", "dose": "0.5", "count": "2", "note": "说明"}
 COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5", "t1": "on", "n1": "2", "d1": "0.5", "t3": "on", "n3": "5", "b3": "1", "f1": "1", "m1": "250"}
-POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a", "weight": "60"}, {"id": "1", "name": "改", "age": "30"}],
+POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a", "weight": "60", "height": "170", "origin": "b", "job": "c", "employer": "d"}, {"id": "1", "name": "改", "age": "30"}],
          "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "kind": "家族史", "text": "无"}],
          "/visit": [VISIT, {**{k: v for k, v in VISIT.items() if k != "n1"}, "u1": "1"}, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}, {**VISIT, "v": "4"}], "/visit/delete": [{"v": "1"}],
          "/disease/care": [{"id": "1", "c": "11", "therapy": "氨氯地平 5mg"}], "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
