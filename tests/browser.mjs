@@ -479,6 +479,11 @@ const was = await state(); await photo('tabs.png'); await tab('李四'); check('
 await ev(`document.querySelector('[action="/pay"] button').click()`); await sleep(900); check('paid', await ev(`document.body.innerText.includes('已结账')`), true);
 await tab('测试'); check('back where one was: window, scroll, cursor', await state(), ['edit', ...was.slice(1)]); check('the scroll was real', was[1] > 50, true);
 check('and the drug', await st(3), [true, '1', null]);
+// 李四 paid: the tab closes; looked up again in the search beside the tabs, it stays, and so does what is open here
+await mouse('mouseMoved', [700, 600], 0); await ev(`rank()`); check('paid: the tab closed', await strip(), '测试*');
+check('who it is, in the window too', await ev(`document.querySelector('#edit .about').innerText.replace(/\\s+/g, ' ').includes('药物过敏： 未填写')`), true);
+await focus('#edit .jump input'); await cmd('Input.insertText', {text: 'ls'}); await sleep(500); await photo('jump.png'); await enter(); await sleep(1100); check('searched: a tab', [await at(), await strip()], ['/p?id=2', '测试,李四*']);
+await tab('测试'); await mouse('mouseMoved', [700, 600], 0); await ev(`rank()`); check('it stays; back in the window', [await strip(), await isOpen('edit')], ['测试*,李四', true]); await focus('#edit [name=note1]'); await ev(`document.activeElement.setSelectionRange(2, 2); document.querySelector('#edit').scrollTop = ${was[1]}`);
 // the shortcuts, from inside a text box
 await left(); check('⌘←: one layer up, the patient', [await at(), await isOpen('new')], ['/p?id=1&v=2', false]); await left(); check('⌘←: main page', [await at(), await ev(`document.querySelectorAll('.ticket').length`)], ['/', 1]); await left(); check('there: stays', await at(), '/');
 await right(); check('⌘→: down to the patient', [await at(), await ev(`!!document.querySelector('dialog[open]')`)], ['/p?id=1&v=2', false]); await right(); check('⌘→: back, as it was', await state(), ['edit', ...was.slice(1)]); await right(); check('there: only the cursor', [await isOpen('edit'), (await state())[4]], [true, '咳嗽三天']);

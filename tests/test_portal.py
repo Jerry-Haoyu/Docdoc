@@ -51,4 +51,34 @@ db.execute("INSERT INTO visit(patient_id, created) VALUES(4, ?)", (today,)); ass
 db.execute("INSERT INTO visit(patient_id, created) VALUES(2, ?)", (today,)); assert queue() == [(1, 2), (2, 1), (3, 4)]  # back again: same number
 db.execute("UPDATE patient SET deleted = 1 WHERE id = 4"); assert queue() == [(1, 2), (2, 1)] and "&lt;甲&gt;" in portal({})
 db.execute("UPDATE ticket SET day = ?", (before[:10],)); assert queue() == [(1, 2), (2, 1)]  # another day: from 1 again
+# with an IV: by how far now is from when they should be back to pay, before or after alike; then the others; 已关闭 last
+from datetime import datetime
+from emr.pages import portal as p
+for t in ("ticket", "visit", "patient"): db.execute(f"DELETE FROM {t}")
+db.execute("INSERT INTO drug(id, name, unit, route) VALUES(1, '头孢', 'g', 1), (2, '布洛芬', '粒', 0)")
+ago = lambda m: str(datetime.now() - timedelta(minutes=m))[:19]
+def add(i, drug=1, ml=300, sent=None, done=None, edited=0):
+    db.execute("INSERT INTO patient(id, name) VALUES(?, 'x')", (i,))
+    db.execute("INSERT INTO visit(id, patient_id, created, edited, iv_sent, iv_done) VALUES(?, ?, ?, ?, ?, ?)", (i, i, f"{date.today()} 00:00", ago(edited), sent and ago(sent), done and ago(done)))
+    db.execute("INSERT INTO rx(visit_id, drug_id, qty, price, fluid_ml) VALUES(?, ?, 1, 1, ?)", (i, drug, ml))
+off = lambda: {r[1]: r[6] and round((r[6] - datetime.now()).total_seconds() / 60) for r in p.waiting()}
+add(1, drug=2, ml=None); add(2, drug=2, ml=None, edited=30)  # no IV; and 已关闭
+add(3, sent=95, done=75)  # 300ml = 100m, + 5: in 30 minutes
+add(4, sent=125, done=115)  # 10 minutes late
+add(5, sent=50)  # the nurse has not started it: no time yet
+add(6, sent=200, done=150)  # 45 late
+add(7, ml=None, sent=9, done=.01)  # 默认
+assert off() == {4: -10, 3: 30, 6: -45, 7: round(250 / 3 + 5), 1: None, 5: None, 2: None} and list(off()) == [4, 3, 6, 7, 1, 5, 2], off()
+db.execute("INSERT INTO rx(visit_id, drug_id, line, qty, price, fluid_ml, bottle) VALUES(3, 1, 1000001, 1, 1, NULL, 1)"); assert off()[3] == 30  # 同瓶: no more volume
+db.execute("INSERT INTO rx(visit_id, drug_id, line, qty, price, fluid_ml) VALUES(3, 1, 2000001, 1, 1, 150)"); assert off()[3] == 80  # another bottle
+db.execute("UPDATE visit SET paid = ? WHERE id = 4", (ago(0),)); assert list(off())[0] == 6 and 4 not in off()
+html = p.queue(); assert (html.count(" data-due"), html.count(" data-open"), html.count("<a class=ticket")) == (3, 5, 6) and "6 人" in portal({}) and "回" not in html
+from emr.pages.settings import save_flow, settings_page  # 输液速度
+save_flow({"flow": "6"}); assert off()[3] == 5 and 'value="6"' in settings_page({})  # 450ml: 75m + 5, 75 gone
+for bad in ("0", "nan", "x", "51"):
+    try: save_flow({"flow": bad}); raise AssertionError(bad)
+    except ValueError: pass
+# the search beside the tabs
+db.execute("UPDATE patient SET name = '<王芳>', dob = '1980' WHERE id = 1")
+assert "&lt;王芳&gt;" in p.find_patients({"q": "王"}) and "data-id=1>" in p.find_patients({"q": "王方"}) and p.find_patients({}) == ""
 print("ok")

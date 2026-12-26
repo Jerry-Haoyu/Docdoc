@@ -10,13 +10,13 @@ from . import backup, search
 from .db import DB_PATH
 from .pages import combo, drug, nurse, patient, photo, portal, settings
 
-GET = {"/": portal.portal, "/station": portal.station, "/p": patient.patient_page, "/drug": drug.drug_page, "/drugs": drug.drugs_page, "/drug/row": drug.drug_row_page,
+GET = {"/": portal.portal, "/station": portal.station, "/queue": portal.queue, "/patients": portal.find_patients, "/p": patient.patient_page, "/drug": drug.drug_page, "/drugs": drug.drugs_page, "/drug/row": drug.drug_row_page,
        "/settings": settings.settings_page, "/nurse": nurse.nurse_page, "/nurse/history": nurse.history_page, "/nurse/patient": patient.nurse_records, "/match": search.match,
        "/combo": combo.combo_page, "/combos": combo.combos_page, "/camera": photo.camera_page, "/photos": photo.photos, "/img": photo.image}
 POST = {"/patient": patient.add_patient, "/patient/delete": patient.delete_patient, "/patient/history": patient.save_history, "/visit": patient.save_visit, "/visit/delete": patient.delete_visit,
         "/disease": patient.edit_diseases, "/disease/care": patient.save_care, "/send_iv": patient.send_iv, "/iv/order": patient.swap_bottles, "/pay": patient.pay, "/iv": nurse.iv_done, "/iv/skin": nurse.skin_done, "/iv/seen": nurse.seen, "/iv/undo": nurse.iv_undo,
         "/drug": drug.save_drug, "/drug/delete": drug.delete_drug, "/drug/defaults": drug.save_defaults,
-        "/combo": combo.save_combo, "/combo/delete": combo.delete_combo, "/settings": settings.save_settings, "/settings/clinic": settings.save_clinic, "/settings/keys": settings.save_keys, "/settings/colors": settings.save_colors, "/photo": photo.upload, "/photo/delete": photo.delete_photo}
+        "/combo": combo.save_combo, "/combo/delete": combo.delete_combo, "/settings": settings.save_settings, "/settings/clinic": settings.save_clinic, "/settings/keys": settings.save_keys, "/settings/colors": settings.save_colors, "/settings/flow": settings.save_flow, "/photo": photo.upload, "/photo/delete": photo.delete_photo}
 # The doctor's username and password: the first two lines of login.txt, next to the database. Read at every request, so a change
 # counts at once. The nurse's and the camera's pages need none (OPEN); everything else does, on this computer too.
 LOGIN = Path(DB_PATH).resolve().parent / "login.txt"

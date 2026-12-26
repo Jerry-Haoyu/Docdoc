@@ -44,7 +44,7 @@ with db:
         db.execute("INSERT INTO rx(visit_id, drug_id, qty, price, covered) VALUES(?, 2, 6, 1, 2)", (v,))
 start = db.serialize()
 
-GETS = {"/": [{"weeks": "8", "page": "2"}, {"page": "3"}], "/station": [{}], "/p": [{"id": "1", "v": "1", "edit": "1"}, {"id": "1", "v": "4", "edit": "1"},
+GETS = {"/": [{"weeks": "8", "page": "2"}, {"page": "3"}], "/station": [{}], "/queue": [{}], "/patients": [{"q": "w"}], "/p": [{"id": "1", "v": "1", "edit": "1"}, {"id": "1", "v": "4", "edit": "1"},
         {"id": "1", "info": "1"}, {"id": "2"}, {"name": "张伟"}, {}], "/drug": [{"id": "1"}], "/drugs": [{}], "/drug/row": [{"id": "1"}, {"id": "2"}],
         "/settings": [{"add": "disease", "class": "90"}], "/nurse": [{}], "/nurse/history": [{}], "/nurse/patient": [{"v": "2"}, {"v": "1"}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "disease", "allergy", "combos", "rx")],
         "/combo": [{"id": "1"}, {"id": "3"}, {"id": "1", "p": "1", "v": "1", "edit": "1"}], "/combos": [{}], "/camera": [{"ok": "1"}], "/photos": [{"v": "1"}], "/img": [{"id": "1"}]}
@@ -61,11 +61,11 @@ POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone"
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "row": "1"}], "/drug/delete": [{"id": "1"}],
          "/drug/defaults": [{"id": "1", "unit": "mg", "dose": "2", "count": "3"}],
          "/combo": [COMBO, {**COMBO, "id": "1", "mode": "sum"}, {**COMBO, "id": "1", "new": "1", "p": "1", "v": "1"}], "/combo/delete": [{"id": "1"}],
-         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2", "older": "F3", "newer": "F4", "left": "F5", "right": "F6"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
+         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/flow": [{"flow": "2.5"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2", "older": "F3", "newer": "F4", "left": "F5", "right": "F6"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
          "/photo/delete": [{"id": "1"}]}
 assert set(GETS) == set(app.GET) and set(POSTS) | {"/photo"} == set(app.POST), "add the new page or form to this test"
 GARBAGE = ["", "   ", "abc", "-1", "0", "999", "1.5", "nan", "inf", "1e999", "9" * 30, "<script>'\"&", "💊", "\x00"]
-PAGES = ["/", "/station", "/drugs", "/combos", "/settings", "/nurse", "/nurse/history", "/nurse/patient?v=2", "/camera", "/match?kind=rx&q=t"]
+PAGES = ["/", "/station", "/queue", "/drugs", "/combos", "/settings", "/nurse", "/nurse/history", "/nurse/patient?v=2", "/camera", "/match?kind=rx&q=t"]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

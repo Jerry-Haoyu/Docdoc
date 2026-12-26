@@ -1,9 +1,10 @@
 """Settings page: the clinic's address (new patients' addresses are looked up near it), and the fixed lists the doctor
-picks from (基础疾病 and its classes, 药物过敏, 简单普通外科手术, 联合用药分类, what the 护士站 shows for 基础疾病 and 药物过敏), the IV fluids' colours and the shortcuts."""
+picks from (基础疾病 and its classes, 药物过敏, 简单普通外科手术, 联合用药分类, what the 护士站 shows for 基础疾病 and 药物过敏), the IV fluids' colours, how fast an IV runs, and the shortcuts."""
 import re
 
 from ..db import FLUIDS, MARKS, OLD_FLUIDS, change, db, fluid_color, one, setting
-from ..ui import KEYS, SAVED, esc, map_box, options, page
+from ..ui import KEYS, SAVED, esc, map_box, num, options, page
+from .portal import FLOW
 
 KINDS = {"disease_class": "基础疾病分类", "disease": "基础疾病", "allergy": "药物过敏", "surgery": "简单普通外科手术", "combo_group": "联合用药分类", "nurse_mark": "护士站提示", "allergy_mark": "护士站过敏提示"}
 
@@ -40,10 +41,13 @@ def settings_page(q):  # GET /settings [?add=kind &class=: after a change, ready
     colors = f'''<form class=card method=post action=/settings/colors data-autosave=on><h3>输液溶媒颜色 {SAVED}</h3>{"".join(
         f'<label><input type=color name=c{i} value="{fluid_color(x)}"> {x}</label>' for i, x in enumerate(FLUIDS) if i not in OLD_FLUIDS)}
         <small>病史里的输液瓶、首页的护士站和护士手机上，溶媒左边的竖条用这个颜色</small></form>'''
+    flow = f'''<form class=card method=post action=/settings/flow data-autosave=on><h3>输液速度 {SAVED}</h3>
+        <label>平均 <input class=qty name=flow type=number step=any min=0.1 max=50 required value="{esc(setting("iv_flow") or str(FLOW))}"> ml/分钟</label>
+        <small>用来估计病人什么时候输完液、回来结账，首页的今日未结账和上方的病人标签按此排序。1 ml 约 20 滴：每分钟 60 滴 = 3 ml/分钟</small></form>'''
     boxes = "".join(f'<label>{what} <input class=keybox data-key={k} readonly><input type=hidden name={k}></label>' for k, (what, _) in KEYS.items())
     keys = f'''<form class=card method=post action=/settings/keys><h3>⌨ 快捷键</h3>{boxes}<small class=said>点一下框，再按新的快捷键，即保存。要带 ⌘、⌃ 或 ⌥（或用 F1–F12）。
         ⌘空格、⌘Tab、⌘Q、⌘W、⌘T、⌘N 被系统或浏览器占用，不能用</small><p><button class=gray name=reset value=1>恢复默认</button></p></form>'''
-    return page('<a class=back href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + colors + keys + cards)
+    return page('<a class=back href="/">← 首页</a><h2>⚙ 设置</h2>' + clinic + colors + flow + keys + cards)
 
 
 def disease_tree(q, new, items):  # each class opens to its diseases, a box to add one there, and a list to move one elsewhere; 未分类 last
@@ -81,6 +85,15 @@ def save_colors(f):  # POST /settings/colors: c<index in FLUIDS> = #rrggbb
         raise ValueError("颜色：#rrggbb")
     with db:
         db.executemany("INSERT OR REPLACE INTO setting VALUES(?,?)", [(f"fluid_color_{i}", x) for i, x in colors.items()])
+    return "/settings"
+
+
+def save_flow(f):  # POST /settings/flow: ml a minute, see portal.comeback
+    flow = float(f["flow"])
+    if not 0.1 <= flow <= 50:  # also refuses nan
+        raise ValueError("输液速度：0.1–50 ml/分钟")
+    with db:
+        db.execute("INSERT OR REPLACE INTO setting VALUES('iv_flow', ?)", (num(flow),))
     return "/settings"
 
 

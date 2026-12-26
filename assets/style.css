@@ -71,9 +71,14 @@ form:not(:has([name=v])) .cam{display:none}  /* camera: no record open on the la
 form.inline{display:inline}.weeks{width:4.5em;padding:.1em .3em}  /* 数据 近 [weeks] 周 */
 .bare{background:#fff;padding:0;margin:0}
 /* the patients open, on top of the page and of a 病史's window (showTabs in app.js) */
-.tabs{display:flex;gap:.4em;overflow-x:auto;height:2.4em;margin-bottom:.6em;position:sticky;top:0;z-index:6;background:inherit}
+.tabs{display:flex;gap:.8em;height:2.4em;margin-bottom:.6em;position:sticky;top:0;z-index:6;background:inherit}
+.strip{display:flex;gap:.4em;overflow-x:auto;flex:1;min-width:0}
 .tabs span{display:flex;flex:none;align-items:center;border:1px solid #9ca3af;border-radius:8px;background:#fff}.tabs .now{background:#2563eb;border-color:#2563eb}
 .tabs button{background:none;color:#222;margin:0;padding:.3em .7em}.tabs .now button{color:#fff}.tabs button+button{padding-left:.2em;font-size:12px;opacity:.6}
+/* the search at their right end: another patient, what it finds dropping down */
+.jump{position:relative;flex:none;width:17em}.jump .search{padding:.35em .6em;height:100%}
+.jump .scroll{position:absolute;top:100%;left:0;right:0;max-height:60vh;margin:0;background:#fff;border:1px solid #9ca3af;border-radius:8px;box-shadow:0 6px 16px #0003}
+.jump .scroll:not(:has(tr:not([hidden]))),.jump:not(:focus-within) .scroll{display:none}
 dialog .tabs{box-shadow:0 -1.2em #fff}
 .tabs~.portal{height:calc(100vh - 5em)}
 .keybox{width:9em;text-align:center;cursor:pointer}.keybox:focus{outline:2px solid #2563eb}
@@ -103,7 +108,7 @@ iframe{flex:1;border:0;width:100%}
 .legend{font-size:12px;display:grid;grid-template-columns:auto auto;gap:0 .8em}
 /* patient page */
 /* 基础疾病 | 药物过敏 | 其他病史: one row of three columns, above the timeline */
-.conds{display:grid;grid-template-columns:1fr 1fr 2fr;gap:1em}
+.conds{display:grid;grid-template-columns:1fr 1fr 2fr;gap:1em;margin-top:.8em}
 .conds>div+div{border-left:1px solid #e5e7eb;padding-left:1em}
 .conds .notes{margin-top:.5em}.notes>form:not([hidden])~small{display:none}  /* 未填写: only while no type of 其他病史 is shown */
 .small{width:min(34em,92vw)}
@@ -114,6 +119,8 @@ iframe{flex:1;border:0;width:100%}
 .conds li.none{color:#16a34a;font-weight:bold}  /* 无: asked, none */
 .newbtn{display:flex;justify-content:space-between;align-items:center;background:#fff;color:#222;border:2px solid #222;
         font-size:1.4em;padding:.6em 1em;margin:.8em 0}
+/* the same box again in a 病史's window, smaller */
+.about{border:1px solid #d1d5db;border-radius:10px;padding:.6em .9em;margin:.6em 0;font-size:14px;background:#f9fafb}.about .conds{margin-top:.5em}.about ol,.about p{margin:.2em 0}.about p:not([hidden])~small{display:none}
 /* timeline: one grid; row 1 = boxes above, row 2 = arrow line + dots, row 3 = boxes below */
 .tl{display:grid;grid-template-rows:auto 16px auto;grid-auto-columns:12em;gap:6px 10px;overflow-x:auto;padding:.5em 0}
 .tl[hidden]{display:none}

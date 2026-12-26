@@ -1,8 +1,10 @@
 """Main portal (doctor's Mac). Left: data (近 [n] 周; two pages, ‹ ›), drugs and 联合用药, settings / 文档. Right: patient search, nurse station."""
+import json
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from ..db import SITES, db, setting, state
+from ..db import SITES, db, one, setting, state
+from ..search import match
 from ..ui import age, esc, num, page, search_box, tag
 from .combo import combos, new_combo_dialog
 from .drug import new_drug_dialog
@@ -78,16 +80,47 @@ def people(weeks):  # the data panel's second page: 年龄 and 性别 of the pat
              [(k, f"{x} {sexes[x] / (sexes['男'] + sexes['女'] or 1):.0%}") for k, x in enumerate("男女")], 60, len(seen) - sexes["男"] - sexes["女"])
 
 
-def waiting():  # the data panel's first page: today's patients who have not paid, each with their number of the day
+# When a patient is expected back to pay, see comeback()
+FLOW = 3  # ml a minute, about 60 drops; until 设置 says otherwise
+BOTTLE = 250  # ml, of a bottle whose volume is left to the nurse (默认)
+EXTRA = 5  # minutes on top
+
+
+def comeback(vid, done):  # done: when the nurse started the IV; + volume / flow + EXTRA. None: no IV running
+    ml, = db.execute("""SELECT SUM(COALESCE(rx.fluid_ml, ?)) FROM rx JOIN drug d ON d.id = rx.drug_id
+        WHERE rx.visit_id=? AND d.route = 1 AND rx.bottle IS NULL""", (BOTTLE, vid)).fetchone()  # bottle: a further drug in another one's bottle
+    if done and ml:
+        return datetime.fromisoformat(done) + timedelta(minutes=ml / float(setting("iv_flow") or FLOW) + EXTRA)
+
+
+def waiting():
+    """The data panel's first page: today's patients who have not paid, each with their number of the day. First those whose IV runs, the
+    nearer to now they are expected back (before or after alike) the higher; then the others by number, 已关闭 last: both without a time."""
     with db:  # numbers from 1 every day, in the order of the day's first 病史; once given, a patient keeps it for the day
         db.execute("""INSERT INTO ticket(day, number, patient_id) SELECT date('now', 'localtime'),
             (SELECT COALESCE(MAX(number), 0) FROM ticket WHERE day = date('now', 'localtime')) + ROW_NUMBER() OVER (ORDER BY MIN(v.id)), v.patient_id
             FROM visit v JOIN patient p ON p.id = v.patient_id WHERE date(v.created) = date('now', 'localtime') AND NOT v.deleted AND NOT p.deleted
             AND v.patient_id NOT IN (SELECT patient_id FROM ticket WHERE day = date('now', 'localtime')) GROUP BY v.patient_id""")
-    return db.execute("""SELECT t.number, p.id, p.name, p.sex, p.dob, v.id, v.iv_sent, v.iv_done, v.paid, COALESCE(v.edited, v.created)
+    rows, now = [], datetime.now()
+    for *who, vid, sent, done, paid, edited in db.execute("""SELECT t.number, p.id, p.name, p.sex, p.dob, v.id, v.iv_sent, v.iv_done, v.paid, COALESCE(v.edited, v.created)
         FROM ticket t JOIN patient p ON p.id = t.patient_id JOIN visit v ON v.id = (SELECT id FROM visit WHERE patient_id = p.id AND paid IS NULL
             AND NOT deleted AND date(created) = t.day ORDER BY created DESC, id DESC LIMIT 1)
-        WHERE t.day = date('now', 'localtime') AND NOT p.deleted ORDER BY t.number""").fetchall()
+        WHERE t.day = date('now', 'localtime') AND NOT p.deleted ORDER BY t.number""").fetchall():
+        closed = state(sent, done, paid, edited) == 4
+        due = comeback(vid, done)
+        rows.append(((0, abs(now - due)) if due else (1 + closed, who[0]), (*who, vid, due, sent, done, paid, edited)))
+    return [row for _, row in sorted(rows, key=lambda x: x[0])]
+
+
+def queue(q=None):  # GET /queue: 今日未结账 as HTML; app.js asks every 5 minutes. data-due: ranked, the tabs come in this order; data-open: a tab closes once it is no longer
+    return "".join(f'''<a class=ticket data-id={i}{" data-due" if due else ""}{" data-open" if state(*st) != 4 else ""} href="/p?id={i}&v={v}"><b>{k}</b> {esc(n)} <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""}</small> {tag(state(*st))}</a>'''
+                   for k, i, n, sex, dob, v, due, *st in waiting()) or "<small>今天没有未结账的病人</small>"
+
+
+def find_patients(q):  # GET /patients?q=: the search beside the tabs: table rows, the best 8
+    ids = json.loads(match({"kind": "patients", "q": q["q"]})[0])[:8] if q.get("q", "").strip() else []
+    rows = [one("SELECT id, name, sex, dob, phone FROM patient WHERE id=?", (i,)) for i in ids]
+    return "".join(f'''<tr data-id={i}><td><a class=row href="/p?id={i}">{esc(n)}</a> <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""} {esc(phone or "")}</small>''' for i, n, sex, dob, phone in rows)
 
 
 def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?page=2, 3: its other pages (kept when weeks changes)
@@ -111,14 +144,12 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
                     for i, n, m, u, used in drugs)
     crows = "".join(f'<tr data-id={i} hidden><td><a class=row href="/combo?id={i}">{esc(n)}</a><td><small>{esc(ds)}</small><td>¥{p:.2f}'
                     for i, n, ds, p, *_ in combos())
-    todays = waiting()
-    tickets = "".join(f'<a class=ticket href="/p?id={i}&v={v}"><b>{k}</b> {esc(n)} <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""}</small> {tag(state(*st))}</a>'
-                      for k, i, n, sex, dob, v, *st in todays)
+    tickets = queue()
     show = "onclick=\"document.getElementById('{}').showModal()\""
     return page(f'''<div class=portal><div class=col>
-<div class="block data" data-page={at}><h3><span class=today>今日未结账 <small>{len(todays)} 人</small></span><span class=stats>数据</span> <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
+<div class="block data" data-page={at}><h3><span class=today>今日未结账 <small>{tickets.count('<a class=ticket')} 人</small></span><span class=stats>数据</span> <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
     onchange="this.form.requestSubmit()"> 周</small><input type=hidden name=page value={at}></form></h3>
-  <div class=pages><div class=queue{"" if at == 1 else " hidden"}><div>{tickets or "<small>今天没有未结账的病人</small>"}</div></div>
+  <div class=pages><div class=queue{"" if at == 1 else " hidden"}><div>{tickets}</div></div>
   <div class=charts{"" if at == 2 else " hidden"}>{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
   <div class="charts people"{"" if at == 3 else " hidden"}>{people(weeks)}</div></div>
   <div class=totals>病人总数 <b>{total_patients}</b>　病史总数 <b>{total_visits}</b>　<button class=gray onclick="turn(this, -1)" title="上一页" aria-label="上一页"{" disabled" if at == 1 else ""}>&lt;</button>

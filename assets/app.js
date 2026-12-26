@@ -2,7 +2,7 @@
 // filter(): search-as-you-type. Asks /match for the ids that match (best first), then shows only those rows (<tr data-id=...>) in that order.
 // Matching itself (pinyin, typos) is Python: see search.py.
 function filter(input) {
-  return input.pending = search(input);  // choose() waits for it
+  return input.pending = input.closest('.jump') ? findPatient(input) : search(input);  // choose() waits for it
 }
 async function search(input) {
   const tbody = document.getElementById(input.dataset.tbody), n = input.n = (input.n || 0) + 1, picker = input.dataset.drop && input.closest('.picker');
@@ -611,6 +611,11 @@ function newVisit() {  // 新增病史: its 日期 starts at the current minute,
     box.value = box.defaultValue = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ');
     form.saved = fields(form).toString();
   }
+  for (const p of form.querySelectorAll('[data-hist]')) {  // 其他病史 as it is on the page by now
+    const text = document.querySelector(`#hist${p.dataset.hist} textarea`).value.trim();
+    p.hidden = !text;
+    p.lastChild.textContent = text;
+  }
   document.getElementById('new').showModal();
 }
 function pickDay(button) {  // 日期's 📅: the browser's own calendar, opened at the day in the box
@@ -769,7 +774,7 @@ addEventListener('pagehide', () => {  // the window closed, or another link clic
     if (!form.busy && !form.leaving && fields(form).toString() !== form.saved && unfinished(form)) navigator.sendBeacon(form.action, fields(form));
 });
 // Patients open side by side: a strip of tabs on the doctor's pages, also inside a 病史's window (nothing outside an open window can be
-// clicked). Each remembers where one was: the page, the window open on it, how far down, the cursor. Kept until the browser's own tab is closed.
+// clicked). Each remembers where one was: the page, the window open on it, how far down, the cursor. Kept until closed: with ✕, by rank(), or with the browser's own tab.
 const DOCTOR = self === top && !/^\/(nurse|camera)/.test(location.pathname);
 const patientId = location.pathname === '/p' && new URLSearchParams(location.search).get('id');
 const stored = (key, x) => x === undefined ? JSON.parse(sessionStorage.getItem(key) || 'null') : sessionStorage.setItem(key, JSON.stringify(x));
@@ -817,22 +822,65 @@ async function closeTab(id) {  // the patient on screen: their page too
   if (id === patientId) location = '/'; else showTabs();
 }
 function showTabs() {
-  for (const old of document.querySelectorAll('nav.tabs')) old.remove();
-  if (tabs().length) for (const host of document.querySelectorAll('body, #new, #edit')) {
-    const nav = document.createElement('nav');
-    nav.className = 'tabs';
-    nav.onmousedown = e => e.preventDefault();  // the cursor stays in its box, to come back to
-    for (const t of tabs()) {
+  for (const [i, host] of document.querySelectorAll('body, #new, #edit').entries()) {
+    let nav = host.querySelector(':scope > nav.tabs');
+    if (!tabs().length && !patientId) { nav?.remove(); continue; }
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.className = 'tabs';
+      nav.onmousedown = e => { if (!e.target.matches('input')) e.preventDefault(); };  // the cursor stays in its box, to come back to
+      nav.innerHTML = '<div class=strip></div>' + (patientId ? `<div class=jump><input class=search data-tbody=jump${i} placeholder="🔍 其他病人：姓名 / 拼音 / 电话" autocomplete=off oninput="filter(this)">
+        <div class=scroll><table><tbody id=jump${i}></tbody></table></div></div>` : '');
+      host.prepend(nav);
+    }
+    nav.firstChild.replaceChildren(...tabs().map(t => {
       const tab = document.createElement('span'), [name, x] = [t.name, '✕'].map(text => Object.assign(document.createElement('button'), {type: 'button', textContent: text}));
       tab.className = t.id === patientId ? 'now' : '';
-      name.onclick = () => { if (t.id !== patientId) goTo(t.place.url, t.place); };
+      name.onclick = () => openTab(t.id);
       x.onclick = () => closeTab(t.id);
       x.title = '关闭标签';
       tab.append(name, x);
-      nav.append(tab);
-    }
-    host.prepend(nav);
+      return tab;
+    }));
   }
+}
+function openTab(id) {  // a patient's page, as it was left if they have a tab; else it makes one
+  const t = tabs().find(t => t.id === id);
+  if (id !== patientId) goTo(t ? t.place.url : '/p?id=' + id, t?.place);
+}
+async function findPatient(input) {  // the search beside the tabs
+  const n = input.n = (input.n || 0) + 1, r = await fetch('/patients?q=' + encodeURIComponent(input.value.trim())), rows = r.ok ? await r.text() : '';
+  if (n !== input.n) return;  // a newer keystroke is already being answered
+  const tbody = document.getElementById(input.dataset.tbody);
+  tbody.innerHTML = rows;
+  input.hits = [...tbody.rows];
+  mark(input, input.hits[0]);
+}
+document.addEventListener('click', e => {
+  const row = e.target.closest?.('.jump a.row')?.closest('tr');
+  if (!row || e.metaKey || e.ctrlKey) return;
+  e.preventDefault();  // not as a plain link: what is open is saved first
+  openTab(row.dataset.id);
+});
+async function rank() {  // tabs and the home page's 今日未结账: whoever should be back to pay about now comes first (portal.waiting); the other tabs keep their order
+  try {
+    const r = await fetch('/queue');
+    if (!r.ok) return;
+    const fresh = new DOMParser().parseFromString(await r.text(), 'text/html').body, list = document.querySelector('.queue>div:not(:hover)');  // nothing moves under the mouse
+    if (list && list.innerHTML !== fresh.innerHTML) {
+      list.innerHTML = fresh.innerHTML;
+      document.querySelector('.today small').textContent = fresh.querySelectorAll('.ticket').length + ' 人';
+    }
+    const ids = which => [...fresh.querySelectorAll(which)].map(a => a.dataset.id), due = ids('[data-due]'), open = ids('[data-open]'), nth = t => due.indexOf(t.id) + 1 || due.length + 1;
+    const all = tabs();
+    for (const t of all) if (open.includes(t.id)) t.open = true;
+    stored('tabs', all);
+    // paid or 已关闭 since: the tab closes, unless it is the one on screen. One opened just to look somebody up never was open, and stays
+    const next = all.filter(t => !t.open || open.includes(t.id) || t.id === patientId).sort((a, b) => nth(a) - nth(b));
+    if (document.querySelector('.tabs:hover') || next.length === all.length && next.every((t, i) => t === all[i])) return;
+    stored('tabs', next);
+    showTabs();
+  } catch (e) {}  // server restarting: again in 5 minutes
 }
 if (DOCTOR) {
   document.addEventListener('DOMContentLoaded', () => {
@@ -841,6 +889,8 @@ if (DOCTOR) {
     else if (name) all.push({id: patientId, name, place: {url: '/p?id=' + patientId, y: 0}});
     stored('tabs', all);
     showTabs();
+    rank();
+    setInterval(rank, 5 * 60000);
     sessionStorage.removeItem('goto');
     if (to?.url === location.pathname + location.search) restore(to);
   });

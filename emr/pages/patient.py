@@ -30,6 +30,25 @@ def patient_form(p=None, name=""):  # 新病人 (name: from the home page's sear
                 f'{map_box()}{"" if pid else "<button>创建</button>"}</form>')
 
 
+def basics(pid):  # 性别, 年龄 ... in a line
+    sex, dob, phone, address, origin, weight = one("SELECT sex, dob, phone, address, origin, weight FROM patient WHERE id=?", (pid,))
+    return f'''性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 籍贯：{esc(origin or "")} · 电话：{esc(phone or "")}'''
+
+
+def about(pid):  # the patient page's first box again, to read only: on top of a 病史's window, which covers it
+    lists = ""
+    for kind, title in (("disease", "基础疾病"), ("allergy", "药物过敏")):
+        mine = db.execute("""SELECT c.name, pd.therapy FROM patient_disease pd JOIN choice c ON c.id = pd.choice_id
+            WHERE pd.patient_id=? AND c.kind=? ORDER BY c.name""", (pid, kind)).fetchall()
+        none, = one(f"SELECT {NONE[kind]} FROM patient WHERE id=?", (pid,))
+        items = "".join(f"<li>{esc(n)}{f' <small class=dx-text>{esc(t)}</small>' if t else ''}" for n, t in mine) or ("<li class=none>无" if none else "<small>未填写</small>")
+        lists += f"<div class={kind}><b>{'⚠️ ' if kind == 'allergy' and mine else ''}{title}：</b><ol>{items}</ol></div>"
+    texts = dict(db.execute("SELECT kind, text FROM patient_history WHERE patient_id=?", (pid,)))
+    # data-hist: newVisit() in app.js puts in what was typed on the page since
+    past = "".join(f"<p data-hist={k}{'' if kind in texts else ' hidden'}>{kind}：<span class=dx-text>{esc(texts.get(kind, ''))}</span></p>" for k, kind in enumerate(HISTORY))
+    return f"<div class=about>{basics(pid)}<div class=conds>{lists}<div><b>其他病史：</b>{past}<small>未填写</small></div></div></div>"
+
+
 def visits_of(pid):  # a patient's 病史, oldest first, as timeline() and nurse_records() show them
     return db.execute("""SELECT id, created, site, note, iv_sent, iv_done, paid, pay_method,
         (SELECT group_concat(d.name, '、') FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id = visit.id),
@@ -52,11 +71,11 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     delete = f'''<form method=post action=/patient/delete><input type=hidden name=id value={pid}>
         <button class=red data-name="{esc(name)}" onclick="return confirm('确定删除病人 ' + this.dataset.name + '？病史会保留在数据库中，但不再显示。')">删除病人</button></form>'''
     head = f'''<a class=back href="/">← 首页</a><div class=card data-patient="{esc(name)}"><div class=head><h2>{esc(name)} {now} <a href="/p?id={pid}&info=1"><small>✎ 修改信息</small></a></h2>{delete}</div>
-        性别：{esc(sex or "")} · {age(dob)}岁 · 体重：{f"{num(weight)}kg" if weight else ""} · 住址：{esc(address or "")} · 籍贯：{esc(origin or "")} · 电话：{esc(phone or "")}</div>'''
+        {basics(pid)}'''
     past, past_dialog = past_history(pid)
-    # its own row, above the timeline: allergies are in view before anything is prescribed
-    conditions = f'''<div class="card conds"><div>{choices(pid, "disease", "基础疾病", q.get("add") == "disease", int(q.get("care", 0)))}</div><div class=allergy>{choices(pid, "allergy", "药物过敏", q.get("add") == "allergy")}</div>
-        <div>{past}</div></div>'''
+    # in the same box, above the timeline: allergies are in view before anything is prescribed
+    conditions = f'''<div class=conds><div>{choices(pid, "disease", "基础疾病", q.get("add") == "disease", int(q.get("care", 0)))}</div><div class=allergy>{choices(pid, "allergy", "药物过敏", q.get("add") == "allergy")}</div>
+        <div>{past}</div></div></div>'''
     history = conditions + f'''<div class="card hist"><div><h3>病史 <small>单击打开，修改自动保存</small></h3>{timeline(pid, visits, vid) if visits else "<small>还没有病史</small>"}</div></div>'''
     new = '<button class="big newbtn" onclick="newVisit()">新增病史 <span>⊕</span></button>'
     lists = f'<datalist id=sites>{"".join(f"<option>{n}" for n, _ in SITES)}</datalist>'
@@ -350,6 +369,7 @@ def visit_dialog(pid, name, v=None):
     return f'''<dialog id={key}><form method=post action=/visit data-autosave={mode} data-back="/p?id={pid}{f"&v={vid}" if v else ""}">
 <input type=hidden name=id value={pid}>{f"<input type=hidden name=v value={vid}>" if v else ""}
 <div class=head><h2>{esc(name)}：{"修改病史 " + created[:10] if v else "新增病史"} <small>Enter 下一格，连按两次 Enter 保存并关闭，Shift+Enter 换行</small></h2>{note_saved}<button type=button class=x onclick="done(this.form)">⊗</button></div>
+{about(pid)}
 <p><label>日期 <input name=created class=when value="{(created or str(datetime.now()))[:16]}" pattern="{WHEN}" title="如 2025-3-5 14:30，或只写日期 2025-3-5" autocomplete=off></label>
   <button type=button title="选择日期" aria-label="选择日期" onclick="pickDay(this)">📅</button><input type=date class=day tabindex=-1 aria-hidden=true min=1900-01-01 max={date.today()} oninput="setDay(this)">
   <small>点 📅 选日期，或直接输入即可改成任何时间，如 2025-3-5 14:30，或只写日期</small></p>{"" if v else past_rx(pid)}
