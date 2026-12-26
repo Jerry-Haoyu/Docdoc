@@ -2,6 +2,7 @@
 import json
 from collections import Counter
 from datetime import date, datetime, timedelta
+from math import cos, pi, sin
 
 from ..db import SITES, db, one, setting, state
 from ..search import match
@@ -16,16 +17,21 @@ def since(weeks):  # the data panel's window (近 [weeks] 周): visits from the 
             f"AND date(created) <= date('now', 'localtime')")
 
 
-def pie(title, column, items, weeks):  # visits by visit.<column> as a CSS conic-gradient; values not in items (typed in) count as 其他
+def pie(title, column, items, weeks):  # visits by visit.<column>; values not in items (typed in) count as 其他. data-tip: shown under the mouse, see app.js
     names = dict(items)
     n = Counter(v if v in names else "其他" for v, in db.execute(f"SELECT {column} FROM visit WHERE {since(weeks)}"))
-    total, at, stops, legend = sum(n.values()) or 1, 0, [], ""
+    total, at, slices, legend = sum(n.values()) or 1, 0, "", ""
+    point = lambda share: f"{60 + 60 * sin(2 * pi * share):.2f} {60 - 60 * cos(2 * pi * share):.2f}"  # on the edge, clockwise from the top
     for label, color in items:
-        pct = n[label] * 100 / total
-        stops.append(f"{color} {at:.1f}% {at + pct:.1f}%")
-        legend += f'<span><b style="color:{color}">●</b> {label} {pct:.0f}%</span>'
-        at += pct
-    return f'<div class=piebox><small>{title}</small><div class=pie style="background:conic-gradient({", ".join(stops)})"></div>' \
+        share = n[label] / total
+        tip = f'data-tip="{label}：{share:.1%}（{n[label]} 次）"'
+        if share == 1:  # an arc all the way round would be none
+            slices += f'<circle {tip} cx=60 cy=60 r=60 fill="{color}" />'
+        elif share:
+            slices += f'<path {tip} fill="{color}" d="M60 60L{point(at)}A60 60 0 {int(share > .5)} 1 {point(at + share)}Z" />'
+        legend += f'<span {tip}><b style="color:{color}">●</b> {label} {share:.0%}</span>'
+        at += share
+    return f'<div class=piebox><small>{title}</small><svg class=pie viewBox="0 0 120 120">{slices or "<circle cx=60 cy=60 r=60 fill=#e5e7eb />"}</svg>' \
            f'<div class=legend>{legend}</div></div>'
 
 
@@ -43,13 +49,18 @@ def weekly(weeks):  # line chart: visits per week, oldest week first
     def points(vals):  # y = 100 (zero) .. 0 (top)
         return " ".join(f"{k * dx:.1f},{100 - v * 100 / top:.0f}" for k, v in enumerate(vals))
     lines = "".join(f'<polyline fill=none stroke="{c}" stroke-width=2 points="{points(v)}"/>' for c, v in series.values())
+    hover = ""  # a strip per week, for the mouse: its numbers, and dots on the lines
+    for k in range(weeks):
+        end = today - timedelta(7 * (weeks - 1 - k))
+        start, dots = end - timedelta(6), "".join(f'<circle cx={k * dx:.1f} cy={100 - v[k] * 100 / top:.0f} r=3 fill="{c}" />' for c, v in series.values())
+        hover += f'''<g data-tip="{start.month}/{start.day}–{end.month}/{end.day}：{"，".join(f"{name} {v[k]}" for name, (_, v) in series.items())}"><rect x={(k - .5) * dx:.1f} y=-8 width={dx:.1f} height=124 fill=transparent />{dots}</g>'''
     every = -(-weeks // 8)  # at most about 8 dates under the chart, counted back from this week
     days = {k: today - timedelta(7 * (weeks - 1 - k)) for k in range(weeks) if (weeks - 1 - k) % every == 0}
     ticks = "".join(f'<text x={k * dx:.1f} y=114>{d.month}/{d.day}</text>' for k, d in days.items())  # not %-m: no such thing on Windows
     key = " ".join(f'<span style="color:{c}">━</span> {n}' for n, (c, _) in series.items())
     svg = f'<svg viewBox="-22 -8 314 128" font-size=9 text-anchor=middle><line x1=0 y1=100 x2=280 y2=100 stroke=#ccc />' \
-          f'<text x=-12 y=4>{top}</text><text x=-12 y=100>0</text>{lines}{ticks}</svg>'
-    return f'<div><small>{key}</small>{svg}</div>'
+          f'<text x=-12 y=4>{top}</text><text x=-12 y=100>0</text>{lines}{ticks}{hover}</svg>'
+    return f'<div class=weekly><small>{key}</small>{svg}</div>'
 
 
 def bars(title, labels, counts, ticks, step, missing):
@@ -57,7 +68,7 @@ def bars(title, labels, counts, ticks, step, missing):
     total = sum(counts)
     top = max(counts) / total if total else 1  # the highest bar fills the chart
     w, h = step * len(labels), 160
-    marks = "".join(f'<g><title>{label}：{n / total:.1%}（{n} 人）</title><rect x={k * step} y=0 width={step} height={h} fill=transparent />'
+    marks = "".join(f'<g data-tip="{label}：{n / total:.1%}（{n} 人）"><rect x={k * step} y=0 width={step} height={h} fill=transparent />'
                     f'<rect class=bar x={k * step + step * .1:.1f} y={h - n * h / total / top:.1f} width={step * .8:.1f} height={n * h / total / top:.1f} /></g>'
                     for k, (label, n) in enumerate(zip(labels, counts)) if n)
     axis = "".join(f"<text x={(k + .5) * step:.1f} y={h + 13}>{text}</text>" for k, text in ticks)
@@ -117,12 +128,13 @@ def settled():  # today's patients with nothing left to pay, the last one to pay
         WHERE t.day = date('now', 'localtime') AND NOT p.deleted AND v.paid IS NOT NULL ORDER BY v.paid DESC, v.id DESC""").fetchall()
 
 
-def queue(q=None):  # GET /queue: 已结账 (one line, scrolled sideways) and 未结账 as HTML; app.js asks every 5 minutes. data-due: ranked, the tabs come in this order; data-open: a tab closes once it is no longer
+def queue(q=None):  # GET /queue: 已结账 (one line, scrolled sideways) and 未结账 as HTML; app.js asks every 5 minutes. data-due: ranked, the tabs come in this order; data-open: a tab closes once it is no longer.
+    # Every 未结账 is in it, for the tabs; style.css shows the first 15
     unpaid, paid = waiting(), settled()  # in this order: waiting() gives the numbers
     cards = lambda rows, none: "".join(f'''<a class=ticket data-id={i}{" data-due" if due else ""}{" data-open" if not st[2] and state(*st) != 4 else ""} href="/p?id={i}&v={v}"><b>{k}</b> <span>{esc(n)}</span> <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""}</small> {tag(state(*st))}</a>'''
                                        for k, i, n, sex, dob, v, due, *st in rows) or f"<small>{none}</small>"
     return f'''<h4>已结账 <small>{len(paid)} 人</small></h4><div class=paid>{cards(paid, "今天还没有人结账")}</div>
-        <h4>未结账 <small>{len(unpaid)} 人，按预计回来的时间排序</small></h4><div class=unpaid>{cards(unpaid, "今天没有未结账的病人")}</div>'''
+        <h4>未结账 <small>{len(unpaid)} 人</small></h4><div class=unpaid>{cards(unpaid, "今天没有未结账的病人")}</div>'''
 
 
 def find_patients(q):  # GET /patients?q=: the search beside the tabs: table rows, the best 8

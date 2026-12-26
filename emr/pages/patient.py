@@ -221,9 +221,9 @@ DEVICES = [
         <rect x="58" y="8" width="58" height="60" rx="8" fill="#fff"/><rect x="65" y="15" width="44" height="32" rx="2" fill="#d1fae5"/><path d="M73 24h28M79 32h22M85 40h16"/><circle cx="87" cy="57" r="5" fill="#2563eb"/>""", ["bp_sys", "bp_dia"])]
 
 
-def vitals_cards(vid, edit=False):
-    """What each device measured, a table: hour:minute, value; none = 未测量. edit: the dialog's, with boxes for the next measurement (Enter
-    makes it a line, see measure() in app.js) and ✕. A line is a form field, vital<n> = "2026-12-25 14:30 bp_sys=120 bp_dia=80"."""
+def vitals_cards(vid):
+    """In the dialog's form, and in one of its own in the 病史 (visit_card): what each device measured, a table: hour:minute, value, ✕; over it
+    boxes for the next measurement (Enter makes it a line, see measure() in app.js). A line is a form field, vital<n> = "2026-12-25 14:30 bp_sys=120 bp_dia=80"."""
     row = db.execute("SELECT date(created) FROM visit WHERE id=?", (vid,)).fetchone()
     day, info = row and row[0], {c: x for c, *x in VITALS}
     found = db.execute(f"SELECT at, {', '.join(info)} FROM vital WHERE visit_id=? ORDER BY at, id", (vid,)).fetchall()
@@ -236,13 +236,11 @@ def vitals_cards(vid, edit=False):
             mine = {c: x for c, x in zip(info, xs) if c in cs and x is not None}
             if mine:
                 lines += f"<tr><td>{esc(at[11:16] if at[:10] == day else at[5:16])}" + "".join(f"<td>{f'<b>{num(mine[c])}</b>{info[c][1]}' if c in mine else ''}" for c in cs)
-                if edit:
-                    n += 1
-                    lines += f'''<td><button type=button class=link title="删除这次测量" onclick="this.closest('tr').remove()">✕</button><input type=hidden name=vital{n} value="{esc(at[:16])} {" ".join(f"{c}={num(x)}" for c, x in mine.items())}">'''
+                n += 1
+                lines += f'''<td><button type=button class=link title="删除这次测量" onclick="unmeasure(this)">✕</button><input type=hidden name=vital{n} value="{esc(at[:16])} {" ".join(f"{c}={num(x)}" for c, x in mine.items())}">'''
         boxes = "".join(f'<label>{label}<span><input class=qty name={c} type=number step={step} min={lo} max={hi} placeholder="回车保存" data-unit="{unit}"'
-                        f'{" " + both if c[:2] == "bp" else ""}> {unit}</span></label>' for c, (label, unit, step, lo, hi) in info.items() if c in cs) if edit else ""
-        table = f"<table class=readings><thead><tr><th>时间{''.join(f'<th>{info[c][0]}' for c in cs)}</thead><tbody>{lines}</tbody></table>" if lines or edit else \
-            "".join(f"<p>{info[c][0]} <small>未测量</small></p>" for c in cs)
+                        f'{" " + both if c[:2] == "bp" else ""}> {unit}</span></label>' for c, (label, unit, step, lo, hi) in info.items() if c in cs)
+        table = f"<table class=readings><thead><tr><th>时间{''.join(f'<th>{info[c][0]}' for c in cs)}</thead><tbody>{lines}</tbody></table>"
         out += f'<div><svg viewBox="0 0 120 80" role=img aria-label="{name}">{drawing}</svg><small>{name}</small>{boxes}{table}</div>'
     return f"<div class=vitals>{out}</div>"
 
@@ -318,7 +316,7 @@ def visit_card(vid):
         pay += f'''<form method=post action=/pay class=due>{hidden}<b>修改后合计 ¥{total:.2f}，{"需补收" if more > 0 else "需退"} ¥{abs(more):.2f}</b>
             <button class=orange name=settle value=1>{"已补收" if more > 0 else "已退款"}</button></form>'''
     return f'''<div class="card visit"><div class=head><h3>病史 {created[:16]}{' ' + HEAVY if intensive else ''}</h3><span>{test}{tag(s)}</span></div>
-        {vitals_cards(vid)}
+        <form method=post action=/vitals data-autosave=on>{hidden}{SAVED}{vitals_cards(vid)}</form>
         <p>疾病定位：<b>{esc(site or "")}</b></p><p class=dx-text>{esc(note or "")}</p>
         <table><tr><th>项目<th>剂量<th>溶媒<th>溶媒量<th>金额{rows}</table>{bottle_cards(vid, rxs)}<br>{send}{pay}
         <h3>图片</h3><iframe class=photos src="/photos?v={vid}"></iframe></div>'''
@@ -351,7 +349,7 @@ def refill(vid, paid):
 
 def past_rx(pid):
     """使用上次相同处方, at the top of 新增病史: opens a time axis of the patient's 病史 that have drugs or 联合用药; a click on one fills
-    them in, to be changed or saved like anything ticked by hand; prices are today's. Surgeries are not repeated. "" if there is none."""
+    them in, to be changed or saved like anything ticked by hand; the button takes them out again; prices are today's. Surgeries are not repeated. "" if there is none."""
     boxes = ""
     visits = db.execute("""SELECT id, created, paid, note FROM visit WHERE patient_id=? AND NOT deleted AND (EXISTS (SELECT 1 FROM rx WHERE visit_id = visit.id)
         OR EXISTS (SELECT 1 FROM visit_combo WHERE visit_id = visit.id)) ORDER BY created, id""", (pid,)).fetchall()
@@ -395,7 +393,7 @@ def visit_dialog(pid, name, v=None):
   <small>点 📅 选日期，或直接输入即可改成任何时间，如 2025-3-5 14:30，或只写日期</small></p>{"" if v else past_rx(pid)}
 <div class=dx><input name=site list=sites placeholder="疾病定位：人体系统" value="{esc(site or "")}" oninput="show(this)">
   <div class=notes>{notes}<label class=heavy><input type=checkbox name=intensive value=1{' checked' if intensive else ''}> {HEAVY} 重症，需重点护理（护士站显示）</label></div></div>
-{vitals_cards(vid, edit=True)}
+{vitals_cards(vid)}
 {rx}</form></dialog>'''
 
 
@@ -497,6 +495,19 @@ def vitals(f):
     return out
 
 
+def put_vitals(vid, readings):  # these instead of what was there
+    db.execute("DELETE FROM vital WHERE visit_id=?", (vid,))
+    db.executemany(f"INSERT INTO vital(visit_id, at, {', '.join(c for c, *_ in VITALS)}) VALUES(?,?{',?' * len(VITALS)})", [(vid, *x) for x in readings])
+
+
+def save_vitals(f):  # POST /vitals: the measurements alone, changed in the 病史 on the patient's page
+    vid, readings = int(f["v"]), vitals(f)
+    with db:
+        change("UPDATE visit SET edited = datetime('now', 'localtime') WHERE id=? AND NOT deleted", (vid,))
+        put_vitals(vid, readings)
+    return back(vid)
+
+
 # What the 日期 box takes, for the browser and for when(): year, month, day, maybe hour and minute, with anything between them
 WHEN = r"\s*\d{4}[^\d]+\d{1,2}[^\d]+\d{1,2}([^\d]+\d{1,2}[^\d]+\d{1,2}([^\d]+\d{1,2})?)?[^\d]*"
 
@@ -532,8 +543,7 @@ def save_visit(f):
         else:
             paid, paid_total, created = one("SELECT paid, paid_total, created FROM visit WHERE patient_id=? AND id=? AND NOT deleted", (pid, vid))
             db.execute(f"UPDATE visit SET {', '.join(c + '=?' for c in cols)} WHERE id=?", (*texts, vid))
-        db.execute("DELETE FROM vital WHERE visit_id=?", (vid,))
-        db.executemany(f"INSERT INTO vital(visit_id, at, {', '.join(c for c, *_ in VITALS)}) VALUES(?,?{',?' * len(VITALS)})", [(vid, *x) for x in readings])
+        put_vitals(vid, readings)
         db.execute("UPDATE visit SET created=?, edited = datetime('now', 'localtime') WHERE id=?", (when(f.get("created", created), created), vid))
         if not paid or "rx" in f:
             before, lines, combos, ops = bill(vid), *prescription(f, vid)

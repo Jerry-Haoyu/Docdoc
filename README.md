@@ -113,7 +113,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - 体重, and tabs to keep several patients open; the shortcuts one layer up and down
 - drug pickers with what is found beside what is added, the same drug in several bottles, and bottle cards edited on the spot
 - 目前治疗 for each 基础疾病
-- several measurements of each vital sign in a 病史, each with its time (Enter saves one)
+- several measurements of each vital sign in a 病史, each with its time (Enter saves one), in its window or right on the patient's page
 - the main page's 今日病人: today's patients, numbered from 1 each day, in two rows: 已结账, and 未结账
 - 未结账 and the tabs in the order patients are expected back to pay, from when the nurse started their IV (输液速度 is in 设置); a tab closes once its patient paid or the 病史 closed
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站

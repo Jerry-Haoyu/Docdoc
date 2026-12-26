@@ -55,7 +55,7 @@ DRUG = {"name": "新药", "route": "静脉注射", "maker": "厂", "price": "2",
 COMBO = {"name": "新", "group": "1", "mode": "custom", "price": "10", "fee": "5", "t1": "on", "n1": "2", "d1": "0.5", "t3": "on", "n3": "5", "b3": "1", "f1": "1", "m1": "250"}
 POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone": "1", "address": "a", "weight": "60", "height": "170", "origin": "b", "job": "c", "employer": "d"}, {"id": "1", "name": "改", "age": "30"}],
          "/patient/delete": [{"id": "1"}], "/patient/history": [{"id": "1", "kind": "家族史", "text": "无"}],
-         "/visit": [VISIT, {**{k: v for k, v in VISIT.items() if k != "n1"}, "u1": "1"}, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}, {**VISIT, "v": "4"}], "/visit/delete": [{"v": "1"}],
+         "/visit": [VISIT, {**{k: v for k, v in VISIT.items() if k != "n1"}, "u1": "1"}, {**VISIT, "v": "1"}, {"id": "1", "v": "4", "note3": "结账后"}, {**VISIT, "v": "4"}], "/visit/delete": [{"v": "1"}], "/vitals": [{"v": "1", "temp": "37.5", "vital1": "2025-03-05 14:30 bp_sys=120 bp_dia=80"}],
          "/disease/care": [{"id": "1", "c": "11", "therapy": "氨氯地平 5mg"}], "/disease": [{"id": "1", "kind": "allergy", "c": "12"}, {"id": "1", "kind": "disease", "none": "1"}, {"id": "1", "kind": "disease", "del": "11"}],
          "/send_iv": [{"v": "1", "skin": "1"}], "/iv/order": [{"v": "1", "a": "1", "b": "1"}], "/pay": [{"v": "1", "method": "0"}, {"v": "4", "settle": "1"}], "/iv": [{"v": "2"}], "/iv/skin": [{"v": "2"}], "/iv/undo": [{"v": "3"}], "/iv/seen": [{"seen": "2 2026-01-01 10:00:00.000"}],
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "row": "1"}], "/drug/delete": [{"id": "1"}],

@@ -349,6 +349,8 @@ const parsed = async r => new DOMParser().parseFromString(await r.text(), 'text/
 function editBottle(v, change) {
   return pouring = pouring.then(async () => {
     try {
+      const readings = document.querySelector('.visit [action="/vitals"]');
+      if (readings && !await save(readings)) throw '测量数据没有保存';  // first: that window's form has them too
       const form = (await parsed(await fetch(`/p?id=${patientId}&v=${v}&edit=1`))).querySelector('#edit form');
       form.querySelectorAll('.added tbody').forEach(seatAll);
       change(form);
@@ -357,7 +359,9 @@ function editBottle(v, change) {
       if (!r.ok) throw r.status === 400 ? '请检查填写的内容' : r.status;
       if (document.getElementById('edit')) return location = r.url;  // that window is on the page too, with the old 处方
       const fresh = await parsed(r), box = document.activeElement, {name, value} = box, typing = box.matches('.ivcard input') && value !== box.defaultValue;
+      if (readings) fresh.querySelector('.visit [action="/vitals"]').replaceWith(readings);  // with what is being typed in it
       for (const part of ['.visit', '.hist']) document.querySelector(part).replaceWith(fresh.querySelector(part));
+      if (readings?.contains(box)) box.focus();
       const again = name && document.querySelector(`.ivcard [name="${name}"]`);  // the cursor stays where it went meanwhile
       if (again) { again.focus(); if (typing) again.value = value; }
     } catch (err) {
@@ -473,6 +477,19 @@ function editDrug(name) {
   document.body.append(dialog);
   dialog.showModal();
 }
+// Charts: what is under the mouse (data-tip), in a small window beside it
+document.addEventListener('mouseover', e => {
+  const text = e.target.closest?.('[data-tip]')?.dataset.tip, tip = document.getElementById('tip');
+  if (tip) tip.hidden = !text;
+  if (text) (tip || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'tip'}))).textContent = text;
+});
+document.addEventListener('mousemove', e => {
+  const tip = document.getElementById('tip');
+  if (!tip || tip.hidden) return;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = (e.clientY + tip.offsetHeight + 24 > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16) + 'px';
+});
+document.documentElement.addEventListener('mouseleave', () => { const tip = document.getElementById('tip'); if (tip) tip.hidden = true; });
 // Home page: < and > turn the pages of its first block: 今日病人, and two of 数据
 function turn(button, by) {
   const data = button.closest('.data'), pages = [...data.querySelectorAll('.pages > *')], [prev, next] = data.querySelectorAll('.totals button');
@@ -1092,11 +1109,16 @@ function measure(from) {
   const n = Math.max(0, ...[...form.querySelectorAll('.readings [type=hidden]')].map(x => +x.name.slice(5))) + 1, row = card.querySelector('.readings tbody').insertRow();
   row.insertCell().textContent = now.slice(11);
   for (const b of boxes) row.insertCell().innerHTML = b.value && `<b>${+b.value}</b>${b.dataset.unit}`;
-  row.insertCell().innerHTML = `<button type=button class=link title="删除这次测量" onclick="this.closest('tr').remove()">✕</button><input type=hidden name=vital${n}>`;
+  row.insertCell().innerHTML = `<button type=button class=link title="删除这次测量" onclick="unmeasure(this)">✕</button><input type=hidden name=vital${n}>`;
   row.querySelector('[type=hidden]').value = now + boxes.filter(b => b.value).map(b => ` ${b.name}=${+b.value}`).join('');
   for (const b of boxes) { b.value = ''; b.required = false; }
   if (form.dataset.autosave !== 'close') save(form);  // else with the rest, on closing
   return true;
+}
+function unmeasure(button) {  // ✕ on a line
+  const {form} = button;
+  button.closest('tr').remove();
+  if (form.dataset.autosave !== 'close') save(form);
 }
 // Prescription pickers (pages/rx.py): a ticked row is prescribed and needs its quantity (or price)
 function tick(box) {
@@ -1147,20 +1169,39 @@ function combo(box) {  // 联合用药: add (take out) each of its drugs, fillin
   mine.forEach(drop);
   drop(row);
 }
-function rxDays(button) {  // 使用上次相同处方: the time axis of earlier 处方, the latest in view
-  const axis = button.parentNode.querySelector('.tl');
+function rxDays(button) {  // 使用上次相同处方: the time axis of earlier 处方, the latest in view; one is filled in: takes it out again
+  const axis = button.parentNode.querySelector('.tl'), {form} = button;
+  if (form.reused) {
+    unfill(form);
+    for (const b of axis.querySelectorAll('.sel')) b.classList.remove('sel');
+    button.textContent = '使用上次相同处方';
+    button.className = '';
+    return;
+  }
   axis.hidden = !axis.hidden;
   axis.scrollLeft = axis.scrollWidth;
   if (!axis.hidden) [...axis.querySelectorAll('button')].pop().focus();  // Enter: the latest; ← → another day
 }
-function sameRx(day) {  // a day on it (patient.past_rx): added to what is ticked already; a drug that is gets that day's amounts
-  const form = day.closest('form'), [drugs, combos] = JSON.parse(day.dataset.fill);
-  const ticked = () => [...form.querySelectorAll('.pick .tick:checked')].map(t => t.name);
-  for (const name of form.reused || []) {  // another day was chosen before: its drugs go again
+function unfill(form) {  // what sameRx() did, undone: what it added goes, and a drug ticked before has its own amount and bottle again
+  for (const name of form.reused || []) {
     const t = form.elements[name];
     if (t?.checked) drop(t.closest('tr'));
   }
-  const before = ticked();
+  const own = (form.own || []).filter(([id]) => form.elements['t' + id]?.checked);
+  if (own.length) fill(form, own);
+  form.reused = form.own = null;
+}
+function sameRx(day) {  // a day on it (patient.past_rx): added to what is ticked already; a drug that is gets that day's amounts
+  const form = day.closest('form'), [drugs, combos] = JSON.parse(day.dataset.fill);
+  const ticked = () => [...form.querySelectorAll('.pick .tick:checked')].map(t => t.name);
+  unfill(form);  // another day was chosen before: its drugs go again
+  const before = ticked(), head = row => row.dataset.bottle || row.dataset.id;
+  const had = [...form.querySelectorAll('.added tr')].filter(row => row.querySelector('.per')), given = drugs.map(([id]) => `${id}`);
+  const touched = had.filter(row => given.includes(row.dataset.id)).map(head);  // the bottles that change, for unfill(): as fill() takes them
+  form.own = had.filter(row => touched.includes(head(row))).map(row => {
+    const value = k => form.elements[k + row.dataset.id]?.value;
+    return [row.dataset.id, row.querySelector('.open input')?.checked ? 0 : value('n'), value('d'), row.dataset.bottle, value('f'), value('m'), value('k')];
+  });
   for (const id of combos) {  // only ticked: its drugs are among the others, as they were prescribed
     const box = form.elements['c' + id];
     if (box) { box.checked = true; take(box.closest('tr')); box.closest('tr').dataset.marked = 1; }
@@ -1170,7 +1211,7 @@ function sameRx(day) {  // a day on it (patient.past_rx): added to what is ticke
   const axis = day.parentNode, button = axis.parentNode.querySelector('button');
   for (const b of axis.querySelectorAll('.box')) b.classList.toggle('sel', b === day);
   axis.hidden = true;
-  button.textContent = `✓ 已填入 ${day.dataset.day} 的处方`;
+  button.textContent = `✓ 已填入 ${day.dataset.day} 的处方，再点取消`;
   button.className = 'green';
 }
 function fill(form, drugs, below) {  // add drugs [line, 单位数, 单位剂量, 同瓶 with, fluid, ml, 联合用药 it came with]. below: the 联合用药's row; without it (sameRx) bottles and fluids are set anew

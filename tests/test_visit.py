@@ -138,8 +138,8 @@ from emr.pages.patient import patient_page, vitals_cards
 vid = int(save_visit({"id": "1", "temp": "38.5", "pulse": "96", "glucose": "7.8", "bp_sys": "130", "bp_dia": "85"}).split("v=")[1])  # typed, no Enter: measured now
 read = lambda i=None: db.execute("SELECT temp, pulse, spo2, glucose, bp_sys, bp_dia FROM vital WHERE visit_id=? ORDER BY at, id", (i or vid,)).fetchall()
 assert read() == [(38.5, None, None, None, None, None), (None, 96, None, None, None, None), (None, None, None, 7.8, None, None), (None, None, None, None, 130, 85)]
-table = lambda **k: [re.sub("<[^>]+>", "|", x) for x in re.findall(r"<tr><td>(.*?)(?=<tr>|</tbody>)", vitals_cards(vid, **k))]
-assert vitals_cards(vid).count("<svg") == vitals_cards(vid, edit=True).count("<svg") == 4 and "<input" not in vitals_cards(vid) and vitals_cards(0).count("未测量") == 6
+table = lambda: [re.sub("<[^>]+>", "|", x).removesuffix("||✕||") for x in re.findall(r"<tr><td>(.*?)(?=<tr>|</tbody>)", vitals_cards(vid))]
+assert vitals_cards(vid).count("<svg") == 4 and visit_card(vid).count("name=temp ") == 1  # to be changed in the 病史 on the page too
 today = db.execute("SELECT date(created) FROM visit WHERE id=?", (vid,)).fetchone()[0]
 several = {"id": "1", "v": str(vid), "vital7": f"{today} 14:30 temp=37.2", "vital2": f"{today} 08:05 temp=39", "vital3": f"{today} 09:00 bp_sys=120 bp_dia=80"}
 save_visit(several); assert table() == ["08:05||39|°C", "14:30||37.2|°C", "09:00||120|mmHg||80|mmHg"]  # by time
@@ -158,6 +158,15 @@ for bad in ({"id": "1", "temp": "385"}, {"id": "1", "spo2": "101"}, {"id": "1", 
         raise AssertionError(bad)
     except ValueError:
         pass
+# from the page: the measurements alone, all else as it was
+from emr.pages.patient import save_vitals
+rest = lambda: (db.execute("SELECT note, site, paid, created FROM visit WHERE id=?", (vid,)).fetchall(), db.execute("SELECT * FROM rx WHERE visit_id=?", (vid,)).fetchall())
+save_visit({"id": "1", "v": str(vid), "note3": "留着", "t1": "on", "n1": "2"}); before = rest(); assert before[1]
+assert save_vitals({"v": str(vid), "vital1": f"{today} 14:30 temp=37.2", "pulse": "70"}) == f"/p?id=1&v={vid}" and {x[:2] for x in read()} == {(37.2, None), (None, 70)} and rest() == before
+for bad in ({"v": str(vid), "temp": "385"}, {"v": "99999", "temp": "37"}):
+    try: save_vitals(bad); raise AssertionError(bad)
+    except (ValueError, KeyError): pass
+assert len(read()) == 2; save_vitals({"v": str(vid)}); assert read() == [] and rest() == before  # the last ✕
 db.execute("UPDATE visit SET deleted = 1 WHERE id=?", (vid,))  # out of the way of the checks below
 # 联合用药 on the bill: 药价合计 + 操作费 adds the fee; a 自定价 replaces its drugs' prices
 from emr.pages.patient import delete_patient, patient_page, visit_card

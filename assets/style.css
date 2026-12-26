@@ -106,16 +106,19 @@ iframe{flex:1;border:0;width:100%}
 .charts{display:grid;grid-template-columns:auto 1fr;gap:2em;align-items:start;align-content:start}
 .pages{display:grid;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}.pages>*{grid-area:1/1;min-width:0;overflow:auto}.pages>[hidden]{display:grid;visibility:hidden}  /* same height, whichever shows */
 .data[data-page="1"] :is(.stats,.inline),.data:not([data-page="1"]) .today{display:none}
-/* 今日病人: 已结账 in one line, scrolled sideways; 未结账 has the rest of the height */
+/* 今日病人: 已结账 in one line, scrolled sideways; 未结账 has the rest of the height: the first 15, 3 rows of 5 (the others are there for rank() in app.js) */
 .pages>.queue:not([hidden]){display:flex}.queue{flex-direction:column;overflow:hidden}.queue h4{margin:.4em 0}.queue>div{display:flex;gap:.6em}
-.paid{flex:none;overflow-x:auto;padding-bottom:.6em}.unpaid{flex:1;min-height:0;overflow:auto;flex-wrap:wrap;align-content:start}
-.ticket{flex:none;width:9em;display:grid;justify-items:center;gap:.25em;border:1px solid #9ca3af;border-radius:10px;padding:.6em;color:#222;text-align:center}.ticket:hover{background:#eff6ff}
-.ticket b{font-size:1.6em;line-height:1;color:#2563eb}.ticket span:not(.tag){font-weight:bold;overflow-wrap:anywhere}.paid .ticket{background:#f0fdf4}
+.paid{flex:none;overflow-x:auto;padding-bottom:.6em}.queue>.unpaid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:1;min-height:0;overflow:auto;align-content:start}.unpaid .ticket{width:auto}.unpaid .ticket:nth-child(n+16){display:none}.unpaid>small{grid-column:1/-1}
+.ticket{position:relative;flex:none;width:9em;display:grid;justify-items:center;gap:.25em;border:1px solid #9ca3af;border-radius:10px;padding:.6em;color:#222;text-align:center}.ticket:hover{background:#eff6ff}
+.ticket b{position:absolute;top:.4em;left:.6em;font-size:12px;font-weight:normal;color:#6b7280}  /* the number of the day */
+.ticket::before{font-size:2em;line-height:1;font-weight:bold}.paid .ticket::before{content:"✔\FE0E";color:#16a34a}.unpaid .ticket::before{content:"✘\FE0E";color:#dc2626}
+.ticket span:not(.tag){font-weight:bold;overflow-wrap:anywhere}.paid .ticket{background:#f0fdf4}
 .people{grid-template-columns:3fr 1fr;align-items:end}.people svg{display:block;width:100%}
 .bar{fill:#3b82f6}g:hover>.bar{fill:#1d4ed8}
 .totals button{padding:.15em .7em;margin:0}.totals button:disabled{opacity:.35;cursor:default}
 .piebox{display:flex;flex-direction:column;align-items:center;gap:.4em}
-.pie{width:120px;height:120px;border-radius:50%}
+.pie{width:120px;height:120px}.pie [data-tip]:hover{opacity:.75}.weekly g circle{display:none}.weekly g:hover circle{display:inline}
+#tip{position:fixed;z-index:9;pointer-events:none;padding:.3em .7em;border-radius:6px;background:#1f2937;color:#fff;font-size:13px;white-space:nowrap;box-shadow:0 2px 8px #0004}
 .legend{font-size:12px;display:grid;grid-template-columns:auto auto;gap:0 .8em}
 /* patient page */
 /* 基础疾病 | 药物过敏 | 其他病史: one row of three columns, above the timeline */

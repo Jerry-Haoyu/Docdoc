@@ -71,7 +71,7 @@ check('one bottle field each', await ev(`document.querySelectorAll('#new [name=b
 check('no highlight left', await ev(`document.querySelectorAll('.dropinto').length`), 0);
 check('oral not draggable', await ev(`document.querySelector('#new tr[data-id="5"] .dname').draggable`), false);
 await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
-check('saved together', await ev(`document.querySelector('.card table:has(th)').innerText.replace(/\\s+/g,' ')`),
+check('saved together', await ev(`document.querySelector('.visit > table').innerText.replace(/\\s+/g,' ')`),
   '项目 剂量 溶媒 溶媒量 金额 利巴韦林 1g 默认 默认 ¥1.00 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥1.00 ↳ 地塞米松 5g ↑ 同瓶 ¥1.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00');
 await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(500); await open('/nurse');
 check('nurse sees the bottle', await ev(`document.querySelector('.wait p').innerText`), '利巴韦林 1g\n5%葡萄糖 250ml + 头孢 0.75g × 3 = 2.25g + 地塞米松 5g + 维生素C 1g');
@@ -81,13 +81,19 @@ await ev(`fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 1, cre
 const axis = () => ev(`(a => a.offsetHeight > 0)(document.querySelector('.reuse .tl'))`), day = i => ev(`document.querySelectorAll('.reuse .box')[${i}].click()`);
 check('time axis closed', await axis(), false); await ev(`document.querySelector('.reuse button').click()`); check('and opened', [await axis(), await ev(`document.querySelectorAll('.reuse .box').length`)], [true, 2]); await photo('axis.png');
 check('cursor on the latest day', await ev(`document.activeElement.dataset.day > '2026'`), true); await key('ArrowLeft', 37); check('← an earlier one', await ev(`document.activeElement.dataset.day`), '2020-01-02');
-await enter(); check('the older day', [await axis(), await ev(`[...document.querySelectorAll('#new .pick .tick:checked')].map(t => t.name).sort().join()`), await ev(`document.querySelector('.reuse button').textContent`)], [false, 't4,t5', '✓ 已填入 2020-01-02 的处方']);
+await enter(); check('the older day', [await axis(), await ev(`[...document.querySelectorAll('#new .pick .tick:checked')].map(t => t.name).sort().join()`), await ev(`document.querySelector('.reuse button').textContent`)], [false, 't4,t5', '✓ 已填入 2020-01-02 的处方，再点取消']);
+const again = () => ev(`document.querySelector('.reuse button').click()`), all = () => ev(`[[...document.querySelectorAll('#new .added tr')].map(r => r.dataset.id + ':' + r.querySelector('.qty').value + (r.dataset.bottle ? '>' + r.dataset.bottle : '')).sort().join(), document.querySelector('.reuse button').textContent, document.querySelectorAll('.reuse .sel').length]`);
+await write('#new [name=note1]', '留着'); await again(); check('the button again: blank, what was typed stays', [await all(), await axis(), await ev(`document.querySelector('#new [name=note1]').value`)], [['', '使用上次相同处方', 0], false, '留着']);
+// ticked by hand before: its own amount and bottle again, whatever the days did to it
+await ev(`for (const i of [3, 4]) { const r = ${'${row(i)}'.replace('${row(i)}', "document.querySelector('#new tr[data-id=\"' + i + '\"]')")}; r.hidden = false; r.querySelector('.tick').click(); r.querySelector('.qty').value = i + 3; } join(document.querySelector('#new .added tr[data-id="4"]'), document.querySelector('#new .added tr[data-id="3"]'))`); const mine = await all();
+await day(0); await day(1); check('a day on top of it', (await all())[0] !== mine[0], true); await again(); check('as ticked by hand', [mine[0], await all()], ['3:6,4:7>3', mine]);
+await ev(`document.querySelectorAll('#new .added .tick').forEach(t => t.click())`); await write('#new [name=note1]', ''); await again(); check('and it opens again', await axis(), true);
 for (const _ of [1, 2]) await day(1);  // another day instead, twice: no difference
 check('not mixed with the other day', await ev(`document.querySelector('#new [name=t5]').checked`), false);
 check('last 处方 filled in, bottle and fluid too', await ev(`[...document.querySelectorAll('#newiv tr:has(.tick:checked)')].map(r => r.dataset.id + (r.dataset.bottle || '') + r.querySelector('output').textContent + r.hidden).sort().join()`), '12.25false,215false,311false,41false');
 if (process.env.SHOT5) (await import('fs')).writeFileSync(process.env.SHOT5, Buffer.from((await cmd('Page.captureScreenshot')).result.data, 'base64'));
 await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
-check('and saved the same', await ev(`document.querySelector('.card table:has(th)').innerText.replace(/\\s+/g,' ')`), '项目 剂量 溶媒 溶媒量 金额 利巴韦林 1g 默认 默认 ¥1.00 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥1.00 ↳ 地塞米松 5g ↑ 同瓶 ¥1.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00');
+check('and saved the same', await ev(`document.querySelector('.visit > table').innerText.replace(/\\s+/g,' ')`), '项目 剂量 溶媒 溶媒量 金额 利巴韦林 1g 默认 默认 ¥1.00 头孢 0.75g × 3 = 2.25g 5%葡萄糖 250ml ¥1.00 ↳ 地塞米松 5g ↑ 同瓶 ¥1.00 ↳ 维生素C 1g ↑ 同瓶 ¥1.00');
 // 联合用药: dragged together there, together when the combo is ticked in a 病史
 await open('/combos');
 await ev(`document.getElementById('newcombo').showModal()`);
@@ -246,7 +252,12 @@ await cmd('Input.insertText', {text: '98'}); await enter(); check('血氧: on to
 await focus('#edit [name=bp_sys]'); await cmd('Input.insertText', {text: '120'}); await enter(); await enter(); check('half a 血压: stays', [await on(), await table(3)], ['bp_dia', '']);
 await cmd('Input.insertText', {text: '80'}); await enter(); check('and whole', [await on(), await table(3)], ['editivfind', 'T 120mmHg 80mmHg']);
 await ev(`document.querySelector('#edit .readings button').click()`); await ev(`document.querySelector('#edit .vitals').scrollIntoView({block: 'center'})`); await photo('readings.png'); await shut();
-check('✕ takes one out; shown in the 病史', await ev(`document.querySelector('.visit .vitals').innerText.replace(/\\d\\d:\\d\\d/g, 'T').replace(/\\s+/g, ' ')`), '体温计 时间 体温 T 37.2°C 指夹式血氧仪 时间 血氧饱和度 脉搏 T 98% 72次/分 血糖仪 血糖 未测量 血压计 时间 收缩压 舒张压 T 120mmHg 80mmHg'); await photo('readings2.png');
+const onPage = () => ev(`[...document.querySelectorAll('.visit .readings')].map(x => x.tBodies[0].innerText.replace(/\\d\\d:\\d\\d/g, 'T').replaceAll('✕', '').replace(/\\s+/g, ' ').trim())`);
+check('✕ takes one out; shown in the 病史', await onPage(), ['T 37.2°C', 'T 98% 72次/分', '', 'T 120mmHg 80mmHg']); await photo('readings2.png');
+// changed right there, without the window
+await focus('.visit [name=glucose]'); await cmd('Input.insertText', {text: '5.6'}); await enter(); await sleep(400); check('on the page: Enter saves', [await onPage(), await said('.visit'), await on()], [['T 37.2°C', 'T 98% 72次/分', 'T 5.6mmol/L', 'T 120mmHg 80mmHg'], '✓ 已自动保存', 'bp_sys']);
+await ev(`document.querySelector('.visit .readings button').click()`); await sleep(2500); await open('/p?id=1&v=1'); check('and ✕; there after loading again', await onPage(), ['', 'T 98% 72次/分', 'T 5.6mmol/L', 'T 120mmHg 80mmHg']);
+await focus('.visit [name=temp]'); await cmd('Input.insertText', {text: '385'}); await enter(); check('a typo: stays, not saved', [await on(), (await onPage())[0]], ['temp', '']); await write('.visit [name=temp]', '');
 } else if (part === 'dates') {  // 日期, and leaving with something not saved
 await ev(`fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 1, note3: '五'})})`);
 const date = () => ev(`document.querySelector('#new .when').value`);
@@ -334,7 +345,7 @@ await ev(`openDrug(document.querySelector('#new .adddrug'),'new','静脉注射')
 check('no sideways scroll', await ev(`(()=>{const s=document.querySelector('#newiv').closest('.added'); return s.scrollWidth<=s.clientWidth})()`), true);
 await type('per','0.5'); await ev(`document.querySelector('#new form').requestSubmit()`); await sleep(900);
 
-check('saved with its own 单位剂量 and 厂商', await ev(`document.querySelector('.card table:has(th)').innerText.includes('0.5g × 2 = 1g') && document.querySelector('.card table:has(th)').innerText.includes('华北制药')`), true);
+check('saved with its own 单位剂量 and 厂商', await ev(`document.querySelector('.visit > table').innerText.includes('0.5g × 2 = 1g') && document.querySelector('.visit > table').innerText.includes('华北制药')`), true);
 const units = f => ev(`[...new Set([...document.querySelectorAll('${f} .pack')].map(u => u.textContent))].join()`);
 const unit = (f, x) => ev(`(()=>{const u=document.querySelector('${f} [name=unit]'); u.value='${x}'; u.dispatchEvent(new Event('input'))})()`);
 await open('/drug?id=1'); check('edit page: one line', await line('form'), 'dose,unit,counttrue'); await photo('page.png');
@@ -358,7 +369,7 @@ await ev(`(q => { q.value = 12; typed(q); })(${row(1)}.querySelector('.qty')); (
 await ev(`join(${row(2)}, ${row(4)}); join(${row(3)}, ${row(4)}); ${row(4)}.querySelector('[name=f4]').value = '1'`); await go(4, true); check('a bottle moves as one', await seen('newiv'), '4,2>4,3>4,1');
 await go(3, true); await go(3, true); check('to the top of its bottle: the first drug, with the fluid', [await seen('newiv'), await ev(`${row(3)}.querySelector('[name=f3]').value`)], ['3,4>3,2>3,1', '1']); await go(1, false); check('▼ at the end: nothing', await seen('newiv'), '3,4>3,2>3,1');
 await photo('order.png'); check('fluids offered', await ev(`[...${row(1)}.querySelector('[name=f1]').options].filter(o => !o.hidden).map(o => o.text).join()`), '默认,0.9%氯化钠,5%葡萄糖,5%葡萄糖氯化钠');
-await shut(); const table = () => ev(`[...document.querySelectorAll('.card table:has(th) tr td:first-child')].map(x => x.innerText.trim()).join()`); check('saved in that order', await table(), '维生素C,↳ 利巴韦林,↳ 地塞米松,头孢');
+await shut(); const table = () => ev(`[...document.querySelectorAll('.visit > table tr td:first-child')].map(x => x.innerText.trim()).join()`); check('saved in that order', await table(), '维生素C,↳ 利巴韦林,↳ 地塞米松,头孢');
 await open('/p?id=1&v=1&edit=1'); check('and opened again in it', await seen('editiv'), '3,4>3,2>3,1'); await go(1, true); await sleep(2800); check('only the order changed: saved by itself', await ev(`document.querySelector('#edit .saved').textContent`), '✓ 已自动保存'); await shut(); check('and shown', await table(), '头孢,维生素C,↳ 利巴韦林,↳ 地塞米松');
 await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click(); document.querySelector('.reuse button').click(); document.querySelector('.reuse .box').click()`); check('使用上次相同处方: the same order', await seen('newiv'), '1,3,4>3,2>3');
 await open('/combos'); await ev(`document.getElementById('newcombo').showModal()`); await ev(`document.querySelector('#newcombo [name=name]').value = '序'`); await focus('[data-tbody=cnewextfind]'); await enter(); await sleep(400); check('联合用药 without a drug: not sent', [await isOpen('newcombo'), await at()], [true, '/combos']);
@@ -377,8 +388,8 @@ check('a card can be dragged', !!data, true); for (const type of ['dragEnter', '
 check('dropped on another: swapped, no window open', [await cards(), await at(), await ev(`!!document.querySelector('dialog[open]')`)], ['3:5%葡萄糖:3,1:默认:1', '/p?id=1&v=1', false]);
 await open('/p?id=1&v=1&edit=1'); check('修改病史 has the new order', await seen('editiv'), '3,4>3,2>3,1'); await shut();
 await ev(`document.querySelector('[action="/send_iv"] button').click()`); await sleep(700); await open('/nurse'); check('nurse: text, in that order', [await ev(`document.querySelector('.wait p').innerText.split('\\n').map(x => x.slice(0, 2)).join()`), await ev(`document.querySelectorAll('.ivcard').length`)], ['5%,头孢', 0]);
-await open('/p?id=1&v=1'); await ev(`document.querySelector('.card > .vitals').scrollIntoView({block: 'center'})`); await photo('view.png');
-check('the devices in the 病史 too', await ev(`[...document.querySelectorAll('.card > .vitals svg')].filter(x => x.getBoundingClientRect().height > 30).length`), 4);
+await open('/p?id=1&v=1'); await ev(`document.querySelector('.visit .vitals').scrollIntoView({block: 'center'})`); await photo('view.png');
+check('the devices in the 病史 too', await ev(`[...document.querySelectorAll('.visit .vitals svg')].filter(x => x.getBoundingClientRect().height > 30).length`), 4);
 // 联合用药 edited from the 病史, 另存为新; a drug likewise. The combo made above: 序
 await open('/p?id=1&v=1&edit=1'); await write('#edit [name=note3]', '先存'); await ev(`(r => { r.hidden = false; r.querySelector('a').click(); })(document.querySelector('#edit tr.combo'))`); await sleep(1000);
 check('编辑: the 联合用药, from the 病史', [(await at()).replace(/id=\d+/, 'id='), await ev(`document.querySelector('a.back').innerText`)], ['/combo?id=&p=1&v=1&edit=1', '← 病史']); await photo('combopage.png');
@@ -481,6 +492,10 @@ const state = () => ev(`(d => [d?.id, d?.scrollTop, document.activeElement.name,
 await ev(`fetch('/patient', {method: 'POST', body: new URLSearchParams({name: '李四', sex: '男', age: 50, weight: 60.5})}).then(() => fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 2, t5: 'on', n5: 2})}))`);
 await open('/'); check('first page: today, not paid', await ev(`document.querySelector('.unpaid').innerText.replace(/\\s+/g, ' ').trim()`), '1 李四 男 50岁 等待治疗'); await photo('today.png');
 const turned = () => ev(`[[...document.querySelectorAll('.pages > *')].map(x => +!x.hidden).join(''), ...[...document.querySelectorAll('.totals button')].map(b => b.disabled)]`); check('nobody paid yet', await ev(`document.querySelectorAll('.paid .ticket').length`), 0);
+// data: what is under the mouse, in a small window beside it
+const over = async sel => { const p = await ev(`(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector('${sel}').getBoundingClientRect())`); await mouse('mouseMoved', p, 0); await sleep(100); return ev(`(t => t && !t.hidden ? [t.textContent, t.getBoundingClientRect().right <= innerWidth] : null)(document.getElementById('tip'))`); };
+await open('/?page=2'); check('a slice', await over('.pie [data-tip]'), ['其他：100.0%（1 次）', true]); await photo('tip.png'); const week = await over('.weekly g:last-of-type'); check('a week', [week[0].endsWith('新病人 1，老病人 0，总共 1'), week[1]], [true, true]);
+await open('/?page=3'); check('an age', await over('.people g[data-tip]'), ['50–54 岁：100.0%（1 人）', true]); await photo('tip2.png'); check('beside it: gone', await over('.totals'), null); await open('/');
 check('< off on the first', await turned(), ['100', true, false]); await ev(`document.querySelector('[title=下一页]').click()`); check('second', await turned(), ['010', false, false]); await ev(`document.querySelector('[title=下一页]').click()`); check('third', await turned(), ['001', false, true]);
 await open('/'); await ev(`document.querySelector('.ticket').click()`); await sleep(900); check('a number clicked: a tab', [await strip(), await ev(`document.querySelector('[data-patient]').innerText.includes('60.5kg')`)], ['李四*', true]);
 // typing for one, the other pays, back to the first
