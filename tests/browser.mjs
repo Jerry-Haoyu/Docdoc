@@ -141,7 +141,7 @@ check('other dialog: hidden and unticked first', await ev(`(()=>{const r=[...doc
 await search('newivfind', '跨窗口'); check('and found there', await names('newivfind'), ['跨窗口||false']);
 await open('/combos'); await ev(`document.getElementById('newcombo').showModal(); document.querySelector('#newcombo .adddrug').click()`); await fill({name:'组合药', count: 1});
 check('combo form: added, with a fluid to choose', [await names('cnewiv'), await ev(`[...document.querySelectorAll('#cnewiv tr')].find(r => r.querySelector('.dname')?.dataset.name === '组合药').querySelectorAll('select').length`)], [['组合药||true'], 2]);
-await open('/'); await ev(`document.getElementById('newcombo').showModal(); document.querySelector('#newcombo .adddrug').click(); document.getElementById('newdrug').close()`); await sleep(100);
+await open('/settings?tab=drugs'); await ev(`document.getElementById('newcombo').showModal(); document.querySelector('#newcombo .adddrug').click(); document.getElementById('newdrug').close()`); await sleep(100);
 await ev(`window.stay=1; document.getElementById('newdrug').showModal()`); await fill({route:'口服', name:'首页药'}); await sleep(500);
 check('home page board still an ordinary form', await ev(`window.stay ?? null`), null);
 // chosen from a search: the box is empty again, and has the cursor unless an amount is still to be filled in
@@ -165,7 +165,7 @@ await ev(`fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 1, not
 const down = () => key('ArrowDown', 40), up = () => key('ArrowUp', 38), typeIn = async (sel, x) => { await focus(sel); await cmd('Input.insertText', {text: x}); };
 await ev(`(async () => { const post = o => fetch('/settings', {method: 'POST', body: new URLSearchParams(o)}); for (const name of ['心血管', '呼吸']) await post({kind: 'disease_class', name}); for (const name of ['高血压', '高血脂', '哮喘', '痛风']) await post({kind: 'disease', name}); })()`);
 const leaf = n => `[...document.querySelectorAll('.tree li form')].find(f => f.textContent.includes('${n}'))`, shownTree = () => ev(`[...document.querySelectorAll('.tree[open]')].map(d => d.querySelector('summary').innerText.trim() + ':' + [...d.querySelectorAll('li form')].map(f => f.firstElementChild.nextElementSibling.nextSibling.textContent.trim())).join('|')`);
-await open('/settings'); check('设置: classes closed', await shownTree(), '');
+await open('/settings?tab=conditions'); check('设置: classes closed', await shownTree(), '');
 for (const [n, c] of [['高血压', '心血管'], ['高血脂', '心血管'], ['哮喘', '呼吸']]) { await ev(`(f => { const s = f.elements.class; s.value = [...s.options].find(o => o.text === '${c}').value; s.dispatchEvent(new Event('change', {bubbles: true})); })(${leaf(n)})`); await sleep(700); }
 check('moved to its class, which is open', await shownTree(), '呼吸 1:哮喘');
 await ev(`document.querySelector('.tree summary').click()`); check('a click opens a class', await shownTree(), '心血管 2:高血压,高血脂|呼吸 1:哮喘'); await photo('tree.png');
@@ -192,7 +192,7 @@ await key('ArrowDown', 40); await enter(); check('↓ Enter: 过往病史', awai
 await open('/drugs'); await ev(`document.getElementById('newdrug').showModal()`); check('a window opens on its first box, not on ✕', await on(), 'route');
 await open('/'); await typeIn('[data-tbody=prows]', '欧阳锋'); await enter(); await sleep(1100); check('home page, no such patient: a new one, name filled in', [(await at()).startsWith('/p?name='), await ev(`document.querySelector('[name=name]').value`)], [true, '欧阳锋']);
 await open('/'); await typeIn('[data-tbody=prows]', 'cs'); await enter(); await sleep(1100); check('home page: Enter opens the patient', await at(), '/p?id=1');
-await open('/settings'); await ev(`document.querySelector('.tree summary').click(); (b => { b.focus(); b.value = '回车病'; })(document.querySelector('.tree [name=name]'))`); await enter(); await sleep(700);
+await open('/settings?tab=conditions'); await ev(`document.querySelector('.tree summary').click(); (b => { b.focus(); b.value = '回车病'; })(document.querySelector('.tree [name=name]'))`); await enter(); await sleep(700);
 check('设置: Enter adds, ready for the next', [await ev(`document.body.innerText.includes('回车病')`), await on()], [true, 'name']);
 } else if (part === 'autosave') {
 await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click()`);
@@ -461,8 +461,8 @@ await write('[name=origin]', ''); await focus('[name=origin]'); await type('lond
 await write('[name=origin]', ''); await focus('[name=origin]'); await type('港沟'); const spot = await ev(`(r => [r.x + 20, r.y + r.height / 2])(document.querySelector('#originrows tr:not([hidden])').getBoundingClientRect())`); await mouse('mousePressed', spot); await mouse('mouseReleased', spot, 0); await sleep(100); check('clicked', [await origin(), await on()], [['济南市历城区港沟镇神武村', 0], 'origin']);
 const bmi = (h, w, age = '') => ev(`(f => { f.height.value = '${h}'; f.weight.value = '${w}'; f.age.value = '${age}'; showBmi(f.height.form); return document.querySelector('.bmi output').textContent; })(document.querySelector('.person').elements)`);
 check('BMI', [await bmi(170, 65), await bmi(170, 69.36), await bmi(170, 50), await bmi(170, ''), await bmi(120, 22, 7)], ['22.5 ✅', '24.0 🔺 偏高', '17.3 🔻 偏低', '', '15.3 未满18岁，不按成人标准']); await photo('person2.png');
-await open('/drugs'); await enter(); await sleep(700); check('药品: Enter goes home', await at(), '/');
-await open('/settings'); await focus('[name=address]'); await enter(); await sleep(400); check('not from a box', await at(), '/settings');
+await open('/drugs'); await enter(); await sleep(700); check('药品: Enter goes to 药房', await at(), '/settings?tab=drugs'); await enter(); await sleep(700); check('and home', await at(), '/');
+await open('/settings?tab=misc'); await focus('[name=address]'); await enter(); await sleep(400); check('not from a box', await at(), '/settings?tab=misc');
 } else if (part === 'nav') {  // between a patient's 病史, and between patients
 await ev(`fetch('/patient', {method: 'POST', body: new URLSearchParams({name: '李四'})}).then(() => fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 1, note3: '一'})})).then(() => fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 1, note3: '二'})}))`);
 // ⌘ ↑ ↓: the patient's other 病史; ⌥ ← →: the other patients
@@ -479,8 +479,8 @@ const strip = () => ev(`[...document.querySelectorAll('body > .tabs span')].map(
 const tab = async name => { const p = await ev(`(r => [r.x + r.width / 2, r.y + r.height / 2])([...(document.querySelector('dialog[open]') || document.body).querySelectorAll('.tabs button')].find(b => b.textContent === '${name}').getBoundingClientRect())`); await mouse('mousePressed', p); await mouse('mouseReleased', p, 0); await sleep(1100); };
 const state = () => ev(`(d => [d?.id, d?.scrollTop, document.activeElement.name, document.activeElement.selectionStart, document.activeElement.value])(document.querySelector('dialog[open]'))`);
 await ev(`fetch('/patient', {method: 'POST', body: new URLSearchParams({name: '李四', sex: '男', age: 50, weight: 60.5})}).then(() => fetch('/visit', {method: 'POST', body: new URLSearchParams({id: 2, t5: 'on', n5: 2})}))`);
-await open('/'); check('first page: today, not paid', await ev(`document.querySelector('.queue').innerText.replace(/\\s+/g, ' ').trim()`), '1 李四 男 50岁 等待治疗'); await photo('today.png');
-const turned = () => ev(`[[...document.querySelectorAll('.pages > *')].map(x => +!x.hidden).join(''), ...[...document.querySelectorAll('.totals button')].map(b => b.disabled)]`);
+await open('/'); check('first page: today, not paid', await ev(`document.querySelector('.unpaid').innerText.replace(/\\s+/g, ' ').trim()`), '1 李四 男 50岁 等待治疗'); await photo('today.png');
+const turned = () => ev(`[[...document.querySelectorAll('.pages > *')].map(x => +!x.hidden).join(''), ...[...document.querySelectorAll('.totals button')].map(b => b.disabled)]`); check('nobody paid yet', await ev(`document.querySelectorAll('.paid .ticket').length`), 0);
 check('< off on the first', await turned(), ['100', true, false]); await ev(`document.querySelector('[title=下一页]').click()`); check('second', await turned(), ['010', false, false]); await ev(`document.querySelector('[title=下一页]').click()`); check('third', await turned(), ['001', false, true]);
 await open('/'); await ev(`document.querySelector('.ticket').click()`); await sleep(900); check('a number clicked: a tab', [await strip(), await ev(`document.querySelector('[data-patient]').innerText.includes('60.5kg')`)], ['李四*', true]);
 // typing for one, the other pays, back to the first
@@ -496,7 +496,7 @@ check('who it is, in the window too', await ev(`document.querySelector('#edit .a
 await focus('#edit .jump input'); await cmd('Input.insertText', {text: 'ls'}); await sleep(500); await photo('jump.png'); await enter(); await sleep(1100); check('searched: a tab', [await at(), await strip()], ['/p?id=2', '测试,李四*']);
 await tab('测试'); await mouse('mouseMoved', [700, 600], 0); await ev(`rank()`); check('it stays; back in the window', [await strip(), await isOpen('edit')], ['测试*,李四', true]); await focus('#edit [name=note1]'); await ev(`document.activeElement.setSelectionRange(2, 2); document.querySelector('#edit').scrollTop = ${was[1]}`);
 // the shortcuts, from inside a text box
-await left(); check('⌘←: one layer up, the patient', [await at(), await isOpen('new')], ['/p?id=1&v=2', false]); await left(); check('⌘←: main page', [await at(), await ev(`document.querySelectorAll('.ticket').length`)], ['/', 1]); await left(); check('there: stays', await at(), '/');
+await left(); check('⌘←: one layer up, the patient', [await at(), await isOpen('new')], ['/p?id=1&v=2', false]); await left(); check('⌘←: main page', [await at(), await ev(`['.paid', '.unpaid'].map(x => document.querySelector(x).innerText.replace(/\\s+/g, ' ').trim())`)], ['/', ['1 李四 男 50岁 已完成', '2 测试 等待治疗']]); await left(); check('there: stays', await at(), '/');
 await right(); check('⌘→: down to the patient', [await at(), await ev(`!!document.querySelector('dialog[open]')`)], ['/p?id=1&v=2', false]); await right(); check('⌘→: back, as it was', await state(), ['edit', ...was.slice(1)]); await right(); check('there: only the cursor', [await isOpen('edit'), (await state())[4]], [true, '咳嗽三天']);
 // what can't be saved: asked. Answered with 取消, everything stays
 await ev(`window.confirm = x => { window.asked = x; return false; }; ${row(3)}.querySelector('.qty').value = ''`); await left(); check('a missing amount: asked', [await ev(`window.asked?.slice(0, 9)`), await isOpen('edit')], ['没填好：维生素C。', true]);
@@ -526,19 +526,19 @@ await ev(`document.querySelector('.back').click()`); await sleep(700); await swi
 await cmd('Emulation.setTouchEmulationEnabled', {enabled: false});
 await cmd('Emulation.setDeviceMetricsOverride', {width: 1300, height: 1000, deviceScaleFactor: 1, mobile: false});
 // 设置: colours, 快捷键
-await open('/settings'); await ev(`(c => { c.value = '#7c3aed'; c.dispatchEvent(new Event('change', {bubbles: true})); })(document.querySelector('[name=c0]'))`); await sleep(500); await open('/p?id=1'); check('a colour picked: on the bottle', await ev(`[...document.querySelectorAll('.fluidbar')].map(x => getComputedStyle(x).fill).join(' ')`), 'rgb(124, 58, 237) rgb(156, 163, 175)'); await ev(`document.querySelector('.ivcards').scrollIntoView({block: 'center'})`); await photo('colors.png');
-await open('/settings'); check('shown', await ev(`[...document.querySelectorAll('.keybox')].map(x => x.value).join()`), '⌘ ←,⌘ →,⌘ ↑,⌘ ↓,⌥ ←,⌥ →'); await focus('.keybox'); await press('ArrowRight', 39); check('taken', await ev(`document.querySelector('.said').textContent`), '另一个快捷键已经用了 ⌘ →');
+await open('/settings?tab=drugs'); await photo('store.png'); await ev(`(c => { c.value = '#7c3aed'; c.dispatchEvent(new Event('change', {bubbles: true})); })(document.querySelector('[name=c0]'))`); await sleep(500); await open('/p?id=1'); check('a colour picked: on the bottle', await ev(`[...document.querySelectorAll('.fluidbar')].map(x => getComputedStyle(x).fill).join(' ')`), 'rgb(124, 58, 237) rgb(156, 163, 175)'); await ev(`document.querySelector('.ivcards').scrollIntoView({block: 'center'})`); await photo('colors.png');
+await open('/settings?tab=misc'); check('shown', await ev(`[...document.querySelectorAll('.keybox')].map(x => x.value).join()`), '⌘ ←,⌘ →,⌘ ↑,⌘ ↓,⌥ ←,⌥ →'); await focus('.keybox'); await press('ArrowRight', 39); check('taken', await ev(`document.querySelector('.said').textContent`), '另一个快捷键已经用了 ⌘ →');
 await press('KeyJ', 74, 0); check('needs ⌘ ⌃ ⌥', await ev(`document.querySelector('.said').textContent.slice(0, 4)`), 'J 不行'); await photo('settings.png');
-await press('KeyJ', 74, 1); check('new one', await ev(`document.querySelector('.keybox').value`), '⌥ J'); await open('/drugs'); await left(); check('the old one: no more', await at(), '/drugs'); await press('KeyJ', 74, 1); check('the new one', await at(), '/');
-await open('/settings'); await ev(`document.querySelector('[name=reset]').click()`); await sleep(700); check('恢复默认', await ev(`document.querySelector('.keybox').value`), '⌘ ←');
+await press('KeyJ', 74, 1); check('new one', await ev(`document.querySelector('.keybox').value`), '⌥ J'); await open('/drugs'); await left(); check('the old one: no more', await at(), '/drugs'); await press('KeyJ', 74, 1); check('the new one', await at(), '/settings?tab=drugs');
+await open('/settings?tab=misc'); await ev(`document.querySelector('[name=reset]').click()`); await sleep(700); check('恢复默认', await ev(`document.querySelector('.keybox').value`), '⌘ ←');
 // closing tabs, deleting a patient
 await open('/p?id=2'); await ev(`[...document.querySelectorAll('.tabs button')].find(b => b.textContent === '测试').nextSibling.click()`); await sleep(300); check('✕ on another', [await strip(), await at()], ['李四*', '/p?id=2']);
 await ev(`window.confirm = () => true; document.querySelector('[action="/patient/delete"] button').click()`); await sleep(900); check('deleted: no tab, no way back', [await strip(), await at()], ['', '/']); await right(); check('stays', await at(), '/');
-} else if (part === 'windows') {  // the home page's searches in a low window; Enter twice closes any window
+} else if (part === 'windows') {  // 药房's searches in a low window; Enter twice closes any window
 const enter2 = async () => { await sleep(320); for (const _ of [1, 2]) for (const type of ['keyDown', 'keyUp']) await cmd('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined}); await sleep(900); };
 const some = () => ev(`!!document.querySelector('dialog[open]')`), show = id => ev(`document.getElementById('${id}').showModal()`);
 await ev(`fetch('/combo', {method: 'POST', body: new URLSearchParams({name: '炎1', mode: 'sum', t1: 'on', n1: 1})})`);
-await cmd('Emulation.setDeviceMetricsOverride', {width: 1280, height: 650, deviceScaleFactor: 1, mobile: false}); await open('/');
+await cmd('Emulation.setDeviceMetricsOverride', {width: 1280, height: 650, deviceScaleFactor: 1, mobile: false}); await open('/settings?tab=drugs');
 for (const [kind, tb, q] of [['drugs', 'drows', '头孢'], ['combos', 'crows', '炎']]) {
   const list = () => ev(`(r => { const {top, bottom, height} = r.closest('.scroll').getBoundingClientRect(), a = r.querySelector('tr:not([hidden]) a')?.getBoundingClientRect(); return [height > 30 && top >= 0 && bottom <= innerHeight, !!a && !!document.elementFromPoint(a.x + 5, a.y + 5)?.closest('#${tb}')]; })(document.getElementById('${tb}'))`);
   await focus(`[data-kind=${kind}]`); await cmd('Input.insertText', {text: q}); await sleep(400); check(kind + ': the list is in view', await list(), [true, true]); await photo(kind + '.png');
@@ -548,8 +548,8 @@ await cmd('Emulation.setDeviceMetricsOverride', {width: 1300, height: 1000, devi
 await ev(`window.asked = 0; window.confirm = () => (asked++, false)`);
 for (const id of ['newdrug', 'newcombo']) { await show(id); await enter2(); check(id + ', empty: closed', [await some(), await ev('asked')], [false, 0]); }
 await show('newdrug'); await write('#newdrug [name=name]', '半'); await focus('#newdrug [name=name]'); await enter2(); check('half filled in: asked, stays', [await some(), await ev('asked')], [true, 1]);
-await ev(`window.confirm = () => true`); await enter2(); check('and given up', [await some(), await at()], [false, '/']);
-await open('/'); await show('newdrug'); await write('#newdrug [name=name]', '新药'); await write('#newdrug [name=route]', '口服'); await focus('#newdrug [name=name]'); await enter2(); check('filled in: added', [await some(), await ev(`[...drows.rows].filter(r => r.innerText.includes('新药') || r.textContent.includes('新药')).length`)], [false, 1]);
+await ev(`window.confirm = () => true`); await enter2(); check('and given up', [await some(), await at()], [false, '/settings?tab=drugs']);
+await open('/settings?tab=drugs'); await show('newdrug'); await write('#newdrug [name=name]', '新药'); await write('#newdrug [name=route]', '口服'); await focus('#newdrug [name=name]'); await enter2(); check('filled in: added', [await some(), await ev(`[...drows.rows].filter(r => r.innerText.includes('新药') || r.textContent.includes('新药')).length`)], [false, 1]);
 await open('/combos'); await show('newcombo'); await write('#newcombo [name=name]', '炎2'); await ev(`(r => { r.hidden = false; r.querySelector('.tick').click(); })(${row(1)})`); await focus('[data-tbody=cnewextfind]'); await enter2();
 check('its last box: added once', await ev(`[...document.querySelectorAll('a.row')].filter(a => a.innerText === '炎2').length`), 1);
 await open('/p?id=1'); await ev(`document.querySelector('.newbtn').click(); editDrug(${row(1)}.querySelector('.dname'))`); await ev(`document.querySelector('.editdrug [name=price]').focus()`); await enter2(); check('修改药品: closed, the 病史 under it is not', [await ev(`!!document.querySelector('.editdrug')`), await isOpen('new')], [false, true]);

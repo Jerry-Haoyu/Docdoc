@@ -28,7 +28,6 @@ function setArea(button) {  // a place chosen for 住址 / 籍贯: in its box, t
   input.n = (input.n || 0) + 1;  // an answer still on its way is too late
   mark(input, null);
   for (const row of button.closest('tbody').rows) row.hidden = true;
-  input.dispatchEvent(new Event('change'));  // the map
 }
 // BMI beside 身高 and 体重: 🔺 above, 🔻 below, ✅ within the Chinese adult range (WS/T 428: 18.5 to under 24). A child's range goes by age: only the number
 function showBmi(form) {
@@ -474,7 +473,7 @@ function editDrug(name) {
   document.body.append(dialog);
   dialog.showModal();
 }
-// Home page: < and > turn the pages of its first block: 今日未结账, and two of 数据
+// Home page: < and > turn the pages of its first block: 今日病人, and two of 数据
 function turn(button, by) {
   const data = button.closest('.data'), pages = [...data.querySelectorAll('.pages > *')], [prev, next] = data.querySelectorAll('.totals button');
   const at = data.dataset.page = +data.dataset.page + by;
@@ -880,14 +879,15 @@ document.addEventListener('click', e => {
   e.preventDefault();  // not as a plain link: what is open is saved first
   openTab(row.dataset.id);
 });
-async function rank() {  // tabs and the home page's 今日未结账: whoever should be back to pay about now comes first (portal.waiting); the other tabs keep their order
+async function rank() {  // tabs and the home page's 未结账: whoever should be back to pay about now comes first (portal.waiting); the other tabs keep their order
   try {
     const r = await fetch('/queue');
     if (!r.ok) return;
-    const fresh = new DOMParser().parseFromString(await r.text(), 'text/html').body, list = document.querySelector('.queue>div:not(:hover)');  // nothing moves under the mouse
+    const fresh = new DOMParser().parseFromString(await r.text(), 'text/html').body, list = document.querySelector('.queue:not(:has(>div:hover))');  // nothing moves under the mouse
     if (list && list.innerHTML !== fresh.innerHTML) {
+      const at = [...list.querySelectorAll(':scope>div')].map(x => [x.scrollLeft, x.scrollTop]);
       list.innerHTML = fresh.innerHTML;
-      document.querySelector('.today small').textContent = fresh.querySelectorAll('.ticket').length + ' 人';
+      list.querySelectorAll(':scope>div').forEach((x, i) => x.scrollTo(...at[i]));  // as far along as it was
     }
     const ids = which => [...fresh.querySelectorAll(which)].map(a => a.dataset.id), due = ids('[data-due]'), open = ids('[data-open]'), nth = t => due.indexOf(t.id) + 1 || due.length + 1;
     const all = tabs();
@@ -1038,10 +1038,9 @@ for (const type of ['pointerup', 'pointercancel']) document.addEventListener(typ
 });
 document.addEventListener('click', e => { if (e.detail && slid > 10 && e.target.closest?.('.swipe>a')) e.preventDefault(); });  // a swipe given up is no tap
 addEventListener('pageshow', e => { if (e.persisted && location.pathname.startsWith('/nurse')) location.reload(); });  // back to a page the phone kept: ask the server again
-// Address -> approximate spot on an OpenStreetMap map (new patient, and 医院地址 in settings). Only the address is sent,
+// Address -> approximate spot on an OpenStreetMap map (医院地址 in settings). Only that address is sent,
 // to OpenStreetMap's free geocoder (Nominatim, max 1 request a second); it rarely knows Chinese house numbers, so it
-// falls back to the street. data-near="lat,lon" (the clinic) limits the search to about 30 km around it, so a street
-// name found in many cities means the one nearby. Hidden lat / lon inputs in the form, if any, get the spot found.
+// falls back to the street. Hidden lat / lon inputs in the form get the spot found.
 async function locate(input) {
   const box = input.form.querySelector('.addrmap'), note = box.querySelector('small'), q = input.value.trim();
   const spot = input.form.elements;
@@ -1050,14 +1049,12 @@ async function locate(input) {
   if (!q) return;
   box.querySelector('a').href = 'https://maps.apple.com/?q=' + encodeURIComponent(q);
   note.textContent = '查找中…';
-  const [lat0, lon0] = (input.dataset.near || '').split(',').map(Number);
-  const near = input.dataset.near ? `&bounded=1&viewbox=${lon0 - .3},${lat0 + .3},${lon0 + .3},${lat0 - .3}` : '';
   const tries = [...new Set([q, q.replace(/\d+号.*$/, '').trim()])].filter(Boolean);
   try {
     for (const [n, text] of tries.entries()) {
       if (n) await new Promise(wait => setTimeout(wait, 1100));
       const [hit] = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=zh'
-                                       + near + '&q=' + encodeURIComponent(text))).json();
+                                       + '&q=' + encodeURIComponent(text))).json();
       if (input.value.trim() !== q) return;  // changed since: that one is being looked up
       if (hit) {
         if (spot.lat) { spot.lat.value = hit.lat; spot.lon.value = hit.lon; }
@@ -1066,7 +1063,7 @@ async function locate(input) {
         return;
       }
     }
-    note.textContent = near ? '医院附近找不到这个地址' : '地图上找不到这个地址';
+    note.textContent = '地图上找不到这个地址';
   } catch (e) {
     note.textContent = '连不上地图（没有网络？）';
   }

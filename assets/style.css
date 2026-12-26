@@ -61,7 +61,7 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 .line-of label,.bmi{display:flex;align-items:center;gap:.3em;margin:0;padding:.3em .6em;min-height:3em;border:2px solid #374151;border-radius:4px;font-weight:bold;white-space:nowrap}
 .line-of label:focus-within{border-color:#2563eb}.line-of label :is(input,select){flex:1;width:0;min-width:0;border:0;outline:0;background:none}.line-of label [name=dob]{flex:2.2}
 .bmi{position:relative;border-color:#d1d5db;color:#6b7280}.bmi small{position:absolute;left:0;bottom:100%;font-weight:normal}
-.line-of .addrmap{grid-column:2/-1}.areas .scroll:not(:has(tr:not([hidden]))){display:none!important}
+.areas .scroll:not(:has(tr:not([hidden]))){display:none!important}
 @media(max-width:900px){.line-of{grid-template-columns:3.5em 1fr}.line-of>:not(i){grid-column:2}}
 /* nurse's phone: everything large, the drugs above all */
 .nurse{font-size:20px}.nurse .head button{white-space:nowrap}.nurse b{font-size:24px}.nurse small{font-size:17px}.nurse p{font-size:22px;line-height:1.5;margin:.5em 0}
@@ -70,7 +70,7 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 .swipe>.card{position:relative;margin:0;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.swipe>.card:active{filter:brightness(.9)}
 /* that patient's 病史: the timeline, downwards */
 .axis{margin:1em 0 1em .4em;padding-left:1.2em;border-left:2px solid #6b7280}.axis .box{margin:.8em 0;padding:.5em .7em;font-size:inherit;background:#fff}.axis .dot{position:absolute;top:1em;left:calc(-1.2em - 8px)}
-/* new patient: 住址 on a map (drawMap in app.js) */
+/* 医院地址 on a map (drawMap in app.js) */
 .map{position:relative;overflow:hidden;height:260px;border:1px solid #e5e7eb;border-radius:8px;background:#f2efe9}
 .map img{position:absolute;width:256px;height:256px}
 .pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-90%);font-size:30px;z-index:1}
@@ -95,20 +95,22 @@ dialog .tabs{box-shadow:0 -1.2em #fff}
 .portal{display:grid;grid-template-columns:3fr 2fr;gap:1em;height:calc(100vh - 2em)}
 .col{display:flex;flex-direction:column;gap:1em;min-height:0}
 .col>.block{margin:0;display:flex;flex-direction:column;min-height:0;flex:1}
-.col>.data{flex:none}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:1em}
 .tile{margin:0;display:flex;justify-content:center;align-items:center;gap:.4em;padding:1.1em;font-size:1.4em;font-weight:bold;color:inherit}
 .off{opacity:.4}
 .scroll{flex:1;overflow:auto;min-height:0;margin-top:.6em}
-/* the drug and 联合用药 searches: what they find drops over the page, so a low window doesn't squash it; .over: upwards, from the lower box */
+/* 药房: the drug and 联合用药 searches: what they find drops over the page */
 .drop{position:relative}.drop .scroll{position:absolute;z-index:4;top:100%;left:0;right:0;max-height:min(21em,40vh);margin:0;background:#fff;border:1px solid #9ca3af;border-radius:8px;box-shadow:0 6px 16px #0003}
-.drop.over .scroll{top:auto;bottom:100%}.drop .scroll:not(:has(tr:not([hidden]))){display:none}
+.drop .scroll:not(:has(tr:not([hidden]))){display:none}
 iframe{flex:1;border:0;width:100%}
-.charts{display:grid;grid-template-columns:auto 1fr;gap:2em;align-items:start}
-.pages{display:grid}.pages>*{grid-area:1/1;min-width:0}.pages>[hidden]{display:grid;visibility:hidden}  /* same height, whichever shows */
+.charts{display:grid;grid-template-columns:auto 1fr;gap:2em;align-items:start;align-content:start}
+.pages{display:grid;flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}.pages>*{grid-area:1/1;min-width:0;overflow:auto}.pages>[hidden]{display:grid;visibility:hidden}  /* same height, whichever shows */
 .data[data-page="1"] :is(.stats,.inline),.data:not([data-page="1"]) .today{display:none}
-.queue{position:relative}.queue>div{position:absolute;inset:0;overflow:auto;display:flex;flex-wrap:wrap;gap:.5em;align-content:start}  /* as high as the charts */
-.ticket{border:1px solid #9ca3af;border-radius:8px;padding:.4em .7em;color:#222}.ticket:hover{background:#eff6ff}.ticket b{font-size:1.3em;color:#2563eb}
+/* 今日病人: 已结账 in one line, scrolled sideways; 未结账 has the rest of the height */
+.pages>.queue:not([hidden]){display:flex}.queue{flex-direction:column;overflow:hidden}.queue h4{margin:.4em 0}.queue>div{display:flex;gap:.6em}
+.paid{flex:none;overflow-x:auto;padding-bottom:.6em}.unpaid{flex:1;min-height:0;overflow:auto;flex-wrap:wrap;align-content:start}
+.ticket{flex:none;width:9em;display:grid;justify-items:center;gap:.25em;border:1px solid #9ca3af;border-radius:10px;padding:.6em;color:#222;text-align:center}.ticket:hover{background:#eff6ff}
+.ticket b{font-size:1.6em;line-height:1;color:#2563eb}.ticket span:not(.tag){font-weight:bold;overflow-wrap:anywhere}.paid .ticket{background:#f0fdf4}
 .people{grid-template-columns:3fr 1fr;align-items:end}.people svg{display:block;width:100%}
 .bar{fill:#3b82f6}g:hover>.bar{fill:#1d4ed8}
 .totals button{padding:.15em .7em;margin:0}.totals button:disabled{opacity:.35;cursor:default}
@@ -201,6 +203,9 @@ dialog::backdrop{background:#0006}
 .optional input,.optional textarea{border-color:#e5e7eb;background:#fafafa}
 label:has(>.when){display:inline-block}  /* 📅 beside it */
 .day{width:0;min-width:0;padding:0;border:0;margin:0;opacity:0}  /* 日期's 📅: only its calendar shows; no width: Enter skips it */
+/* 设置: its panels, one shown; the cards in two columns */
+.panels{display:flex;flex-wrap:wrap;gap:.5em;border-bottom:2px solid #d1d5db;margin:.6em 0 1em}.panels a{padding:.6em 1.2em;border-radius:8px 8px 0 0;font-size:1.1em;color:#4b5563}.panels .now{background:#2563eb;color:#fff}
+.panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1em;align-items:start}.panel>.card{margin:0}@media(max-width:800px){.panel{grid-template-columns:minmax(0,1fr)}}
 /* 设置: 基础疾病, class by class */
 .tree{border-bottom:1px solid #e5e7eb;padding:.4em 0}.tree summary{cursor:pointer;font-weight:bold;padding:.2em 0}
 .tree>:not(summary){margin-left:1.2em}.tree+form{margin-top:.8em}

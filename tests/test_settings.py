@@ -4,16 +4,23 @@ import os
 os.environ["EMR_DB"] = ":memory:"
 from emr.db import setting
 from emr.pages.patient import patient_form as new_patient_form
-from emr.pages.settings import save_clinic, settings_page
+from emr.pages import settings
+from emr.pages.settings import PANELS, save_clinic
 
-assert setting("clinic_address") == "" and 'data-near=""' in new_patient_form()  # not set: search anywhere
+settings_page = lambda q: settings.settings_page(q) if q else "".join(settings.settings_page({"tab": t}) for t in PANELS)  # {}: every panel
+# each setting in its own panel
+for tab, has in {"drugs": ["<h3>输液溶媒颜色", "<h3>输液速度", "<h3>联合用药分类", "<h3>简单普通外科手术", "id=drows", "id=crows", "id=newdrug", "id=newcombo"],
+                 "conditions": ["<h3>基础疾病<", "<h3>药物过敏"], "nurse": ["<h3>护士站提示", "<h3>护士站过敏提示"], "misc": ["<h3>医院地址", "<h3>⌨ 快捷键"]}.items():
+    assert [t for t in PANELS for x in has if x in settings_page({"tab": t})] == [tab] * len(has), tab
+assert "id=drows" in settings.settings_page({}) and "<h3>药物过敏" in settings_page({"add": "allergy"})
+
+assert setting("clinic_address") == ""
 save_clinic({"address": '北京市朝阳区建国路 "</script>', "lat": "39.9066", "lon": "116.4806"})
 assert setting("clinic_lat") == "39.9066"
-assert 'data-near="39.9066,116.4806"' in new_patient_form()  # new patients' addresses are looked up near the clinic
+assert "<div class=addrmap" not in new_patient_form() and "onchange=\"locate" not in new_patient_form()  # no map of a patient's address
 html = settings_page({})
 assert "showMap(" in html and "</script>\"" not in html and "&quot;&lt;/script&gt;" in html  # the address is escaped
-save_clinic({"address": "某地"})  # not found on the map: no position, so no nearby limit
-assert 'data-near=""' in new_patient_form()
+save_clinic({"address": "某地"})  # not found on the map: no position
 for bad in ({"lat": "999", "lon": "0"}, {"lon": "0"}, {"lat": "1", "lon": '"><script>alert(1)</script>'}, {"lat": "nan", "lon": "0"}):
     try:
         save_clinic({"address": "x", **bad})  # out of range / one without the other / not a number
@@ -78,6 +85,9 @@ for bad in ({"home": "KeyH", "back": "F2"}, {"home": "Shift+KeyH", "back": "F2"}
     try: save_keys({**other, **bad}); raise AssertionError(bad)
     except (ValueError, KeyError): pass
 assert '"home": "Meta+Shift+KeyH"' in settings_page({}); save_keys({"reset": "1"}); assert '"home": "Meta+ArrowLeft"' in settings_page({})
+assert save_settings({"kind": "nurse_mark", "del": "999"}) == "/settings?tab=nurse" and save_settings({"kind": "surgery", "del": "999"}) == "/settings?tab=drugs"
+try: settings_page({"tab": "x"}); raise AssertionError("no such panel")
+except KeyError: pass
 # 体重: optional, a plausible number
 from emr.pages.patient import add_patient, patient_page
 p = add_patient({"name": "重", "weight": "3.25"}).split("=")[1]; assert "体重：3.25kg" in patient_page({"id": p}) and 'value="3.25"' in patient_page({"id": p, "info": "1"})

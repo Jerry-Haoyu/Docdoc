@@ -131,7 +131,7 @@ for table, column, decl in [
         ("rx", "covered", "INTEGER NOT NULL DEFAULT 0"),       # id of the 自定价 联合用药 (visit_combo) paying for it; 0 = itself
         ("patient", "height", "REAL"),                         # cm; NULL = 未填写
         ("patient", "job", "TEXT"), ("patient", "employer", "TEXT"),  # 职业, 工作单位
-        ("patient", "area", "TEXT"), ("patient", "origin_area", "TEXT"),  # area() of 住址 / 籍贯, which their boxes suggest (search.AREAS)
+        ("patient", "area", "TEXT"), ("patient", "origin_area", "TEXT"),  # area() of 住址 / 籍贯, which their boxes suggest (search.PLACES)
         *(("visit", c, "REAL") for c in ("temp", "pulse", "spo2", "bp_sys", "bp_dia", "glucose"))]:  # old: one measurement per 病史, before vital; kept, only read once below
     if column not in [r[1] for r in db.execute(f"PRAGMA table_info({table})")]:
         db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")

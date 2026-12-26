@@ -6,8 +6,8 @@ from datetime import date, datetime, timedelta
 from . import photo
 
 from ..db import FLUIDS, HISTORY, PAY_METHODS, LINE, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, area, change, db, fluid_color, one, setting, state
-from ..search import AREAS
-from ..ui import NO_ENTER, SAVED, age, dose, esc, map_box, measured, num, options, page, search_box, tag
+from ..search import PLACES
+from ..ui import NO_ENTER, SAVED, age, dose, esc, measured, num, options, page, search_box, tag
 from .drug import new_drug_dialog
 from .nurse import HEAVY, bottles, changed, iv_queue, who
 from .rx import amount, drug_pickers, fluid_boxes, picker, row, split, ticked_drugs
@@ -22,18 +22,17 @@ ICONS = {  # beside the rows of patient_form, 48 x 48
 ICONS = {k: f'<svg viewBox="0 0 48 48">{shapes}</svg>' for k, shapes in ICONS.items()}
 
 
-def area_box(title, name, value, rows, more=""):  # 住址 / 籍贯: free text, with the places of all patients (search.AREAS) to choose from, see search() in app.js
-    return (f'''<div class="ask areas"><label>{title}：<input class=search name={name} data-kind=areas data-tbody={name}rows autocomplete=off placeholder="🔍 汉字 / 拼音"
-        oninput="filter(this)" onfocus="filter(this)"{more} value="{esc(value or "")}"></label>
+def area_box(title, name, value):  # 住址 / 籍贯: free text, with the places all patients gave in the same box (search.PLACES) to choose from, see search() in app.js
+    rows = "".join(f'<tr data-id="{esc(a)}"><td><button type=button tabindex=-1 onclick="setArea(this)">{esc(a)}</button>' for a, *_ in db.execute(PLACES[name]))
+    return (f'''<div class="ask areas"><label>{title}：<input class=search name={name} data-kind={name} data-tbody={name}rows autocomplete=off placeholder="🔍 汉字 / 拼音"
+        oninput="filter(this)" onfocus="filter(this)" value="{esc(value or "")}"></label>
         <div class=scroll tabindex=-1><table onmousedown="event.preventDefault()"><tbody id={name}rows>{rows}</tbody></table></div></div>''')
 
 
 def patient_form(p=None, name=""):  # 新病人 (name: from the home page's search), or 修改信息 (p = id, *INFO)
     pid, name, sex, dob, phone, address, origin, weight, height, job, employer = p or (None, name, *[None] * 9)
-    near = f'{setting("clinic_lat")},{setting("clinic_lon")}' if setting("clinic_lat") else ""  # the address map looks near the clinic
     only_age = len(dob or "") == 4  # just a birth year: show it as an age
     auto = f' data-autosave=on data-back="/p?id={pid}"' if pid else ""
-    rows = "".join(f'<tr data-id="{esc(a)}"><td><button type=button tabindex=-1 onclick="setArea(this)">{esc(a)}</button>' for a, *_ in db.execute(AREAS))
     line = lambda icon, boxes: f"<div class=line-of><i>{ICONS.get(icon, icon)}</i>{boxes}</div>"
     return page(f'<a class=back href="{f"/p?id={pid}" if pid else "/"}">← 返回</a><form class="card person" method=post action=/patient{auto} oninput="showBmi(this)">'
                 f'{f"<input type=hidden name=id value={pid}>" if pid else ""}<h2>{"修改信息 " + SAVED if pid else "新病人"}</h2>'
@@ -44,7 +43,7 @@ def patient_form(p=None, name=""):  # 新病人 (name: from the home page's sear
                 + line("body", f'<label>身高：<input name=height type=number step=any min=30 max=250 value="{num(height) if height else ""}"> cm</label>'
                     f'<label>体重：<input name=weight type=number step=any min=0.5 max=300 value="{num(weight) if weight else ""}"> kg</label>'
                     '<div class=bmi><small>自动计算</small>BMI <output></output></div>')
-                + line("map", area_box("住址", "address", address, rows, f' onchange="locate(this)" data-near="{esc(near)}"') + area_box("籍贯", "origin", origin, rows) + map_box())
+                + line("map", area_box("住址", "address", address) + area_box("籍贯", "origin", origin))
                 + line("work", f'<label>职业：<input name=job value="{esc(job or "")}"></label><label>工作单位：<input name=employer value="{esc(employer or "")}"></label>')
                 + line("phone", f'<label>电话：<input name=phone type=tel value="{esc(phone or "")}"></label>')
                 + f'{"" if pid else "<button class=big>创建</button>"}</form>')
@@ -207,7 +206,7 @@ def choices(pid, kind, title, more=False, just=None):
     # tabindex: clicking in the list keeps it open (it shows while the cursor is anywhere in .ask)
     return f'''<form method=post action=/disease>{NO_ENTER}<input type=hidden name=id value={pid}><input type=hidden name=kind value={kind}><b>{"⚠️ " if kind == "allergy" and mine else ""}{title}：</b><ol>{items}</ol>
         <div class=ask>{box.replace("<input", "<input autofocus", 1) if more else box}<div class=scroll tabindex=-1><table><tbody id={kind}rows>{rows}</tbody></table>
-        <small><a href=/settings>⚙ 在设置里修改</a></small></div></div></form>{"".join(window for _, window in cares.values())}'''
+        <small><a href="/settings?tab=conditions">⚙ 在设置里修改</a></small></div></div></form>{"".join(window for _, window in cares.values())}'''
 
 
 # The vital signs, in a 病史 and in its dialog: a column per measuring device: (its name, drawing (120 x 80), what it measures, top to bottom)

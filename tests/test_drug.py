@@ -80,7 +80,7 @@ assert where == f"/drug/row?id={did}"
 assert db.execute("SELECT maker, unit, route, price, cost FROM drug WHERE id=?", (did,)).fetchone() == (None, "", 1, 0, None)
 html = drug_row_page({"id": str(did)})
 assert f"name=t{did} onchange=\"tick(this)\" checked" in html and f"name=n{did}" in html and f"name=d{did}" in html and " required" in html and f"name=f{did}" in html
-assert save_drug({"route": "口服", "name": "x"}) == "/"  # the 新增药品 dialog still goes home
+assert save_drug({"route": "口服", "name": "x"}) == "/settings?tab=drugs"  # the 新增药品 dialog goes back to 药房
 # 单位剂量 / 默认单位数: a drug added from a picker comes ticked at its 默认单位数
 from emr.pages.drug import drugs_page
 where = save_drug({"name": "地塞米松", "route": "静脉注射", "unit": "mg", "count": "5", "row": "1"})

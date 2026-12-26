@@ -247,9 +247,10 @@ q = add_patient({"name": "丁", "height": "170", "weight": "65", "job": "教师"
 assert "身高：170cm · 体重：65kg · BMI：22.5" in patient_page({"id": q}) and "职业：教师 · 工作单位：小学" in patient_page({"id": q})
 from emr.search import match
 import json
-found = lambda text: json.loads(match({"kind": "areas", "q": text})[0])
-assert found("港沟") == found("jinan")[:1] == ["济南市历城区港沟镇神武村"] and found("sdjn") == ["山东济南"]
-assert patient_page({}).count('<tr data-id="济南市历城区港沟镇神武村">') == 2  # under 住址 and 籍贯
+found = lambda text, box="address": json.loads(match({"kind": box, "q": text})[0])
+assert found("港沟") == found("jinan")[:1] == ["济南市历城区港沟镇神武村"] and found("sdjn", "origin") == ["山东济南"]
+assert found("sdjn") == found("港沟", "origin") == []  # each its own list
+assert patient_page({}).count('<tr data-id="济南市历城区港沟镇神武村">') == 1  # under 住址, not 籍贯
 add_patient({"id": q, "name": "丁", "address": "历城区王舍人镇8号"}); assert found("港沟") == [] and found("王舍人") == ["历城区王舍人镇"]  # moved
 for bad in ("0", "1.7", "nan"):
     try: add_patient({"name": "x", "height": bad}); raise AssertionError(bad)

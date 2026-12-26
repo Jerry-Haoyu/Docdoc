@@ -67,7 +67,7 @@ for html in (nurse.nurse_page({}), station({})):
     assert html.count(nurse.HEAVY) == 1 and "岁 60.5kg</small>" in mine and orange in mine and '--c:#123456">过</span>' in mine and "敏" not in mine
 assert nurse.HEAVY in visit_card(v) and "name=intensive value=1 checked" in patient_page({"id": "1", "v": str(v), "edit": "1"})
 i, = db.execute("SELECT id FROM choice WHERE kind = 'allergy_mark'").fetchone()
-save_settings({"kind": "allergy_mark", "id": str(i), "color": "#abcdef"}); assert "--c:#abcdef" in station({}) and 'value="#abcdef"' in settings_page({})
+save_settings({"kind": "allergy_mark", "id": str(i), "color": "#abcdef"}); assert "--c:#abcdef" in station({}) and 'value="#abcdef"' in settings_page({"tab": "nurse"})
 for bad in ("red", "#12345", '#123456"'):
     try:
         save_settings({"kind": "allergy_mark", "id": str(i), "color": bad}); raise AssertionError(bad)

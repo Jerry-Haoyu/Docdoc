@@ -72,7 +72,12 @@ assert off() == {4: -10, 3: 30, 6: -45, 7: round(250 / 3 + 5), 1: None, 5: None,
 db.execute("INSERT INTO rx(visit_id, drug_id, line, qty, price, fluid_ml, bottle) VALUES(3, 1, 1000001, 1, 1, NULL, 1)"); assert off()[3] == 30  # 同瓶: no more volume
 db.execute("INSERT INTO rx(visit_id, drug_id, line, qty, price, fluid_ml) VALUES(3, 1, 2000001, 1, 1, 150)"); assert off()[3] == 80  # another bottle
 db.execute("UPDATE visit SET paid = ? WHERE id = 4", (ago(0),)); assert list(off())[0] == 6 and 4 not in off()
-html = p.queue(); assert (html.count(" data-due"), html.count(" data-open"), html.count("<a class=ticket")) == (3, 5, 6) and "6 人" in portal({}) and "回" not in html
+html = p.queue(); assert (html.count(" data-due"), html.count(" data-open"), html.split("class=unpaid")[1].count("<a class=ticket")) == (3, 5, 6) and "未结账 <small>6 人" in portal({}) and "已结账 <small>1 人" in html
+# 已结账: the last to pay first; one with something left to pay, or a deleted 病史 only, is not there
+db.execute("UPDATE visit SET paid = ? WHERE id IN (1, 2)", (ago(-1),)); assert [r[1] for r in p.settled()] == [2, 1, 4] and not {1, 2, 4} & set(off())
+db.execute("INSERT INTO visit(id, patient_id, created) VALUES(20, 2, ?)", (f"{date.today()} 00:00",)); assert [r[1] for r in p.settled()] == [1, 4] and 2 in off()
+db.execute("UPDATE visit SET deleted = 1 WHERE id = 1"); assert [r[1] for r in p.settled()] == [4]
+assert 'href="/drugs"' not in portal({}) and "<dialog" not in portal({})  # in 设置 now
 from emr.pages.settings import save_flow, settings_page  # 输液速度
 save_flow({"flow": "6"}); assert off()[3] == 5 and 'value="6"' in settings_page({})  # 450ml: 75m + 5, 75 gone
 for bad in ("0", "nan", "x", "51"):

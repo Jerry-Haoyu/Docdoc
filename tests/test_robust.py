@@ -46,7 +46,7 @@ start = db.serialize()
 
 GETS = {"/": [{"weeks": "8", "page": "2"}, {"page": "3"}], "/station": [{}], "/queue": [{}], "/patients": [{"q": "w"}], "/p": [{"id": "1", "v": "1", "edit": "1"}, {"id": "1", "v": "4", "edit": "1"},
         {"id": "1", "info": "1"}, {"id": "2"}, {"name": "张伟"}, {}], "/drug": [{"id": "1"}], "/drugs": [{}], "/drug/row": [{"id": "1"}, {"id": "2"}],
-        "/settings": [{"add": "disease", "class": "90"}], "/nurse": [{}], "/nurse/history": [{}], "/nurse/patient": [{"v": "2"}, {"v": "1"}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "disease", "allergy", "combos", "rx")],
+        "/settings": [{"add": "disease", "class": "90"}, {"tab": "misc"}], "/nurse": [{}], "/nurse/history": [{}], "/nurse/patient": [{"v": "2"}, {"v": "1"}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "disease", "allergy", "combos", "rx", "address", "origin")],
         "/combo": [{"id": "1"}, {"id": "3"}, {"id": "1", "p": "1", "v": "1", "edit": "1"}], "/combos": [{}], "/camera": [{"ok": "1"}], "/photos": [{"v": "1"}], "/img": [{"id": "1"}]}
 VISIT = {"id": "1", "created": "2025-3-5 14:30", "rx": "1", "site": "皮肤", "note0": "咳嗽", "note1": "三天", "note2": "咽红", "note3": "上感", "vital1": "2025-03-05 14:30 bp_sys=120 bp_dia=80", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
          "bp_dia": "80", "t1": "on", "n1": "2", "d1": "0.5", "f1": "1", "m1": "250", "t3": "on", "n3": "5", "b3": "1", "t2": "on", "n2": "6",
@@ -65,7 +65,7 @@ POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone"
          "/photo/delete": [{"id": "1"}]}
 assert set(GETS) == set(app.GET) and set(POSTS) | {"/photo"} == set(app.POST), "add the new page or form to this test"
 GARBAGE = ["", "   ", "abc", "-1", "0", "999", "1.5", "nan", "inf", "1e999", "9" * 30, "<script>'\"&", "💊", "\x00"]
-PAGES = ["/", "/station", "/queue", "/drugs", "/combos", "/settings", "/nurse", "/nurse/history", "/nurse/patient?v=2", "/camera", "/match?kind=rx&q=t"]
+PAGES = ["/", "/station", "/queue", "/drugs", "/combos", *(f"/settings?tab={t}" for t in ("drugs", "conditions", "nurse", "misc")), "/nurse", "/nurse/history", "/nurse/patient?v=2", "/camera", "/match?kind=rx&q=t"]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

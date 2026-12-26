@@ -1,10 +1,10 @@
 """联合用药: named sets of drugs (e.g. 炎1), prescribed with one tick in the 病史 dialog.
-Each is in a group (设置 → 联合用药分类; 炎🔥 and 牙🦷 to start) and priced one of two ways, chosen in its form:
+Each is in a group (设置 → 药房 → 联合用药分类; 炎🔥 and 牙🦷 to start) and priced one of two ways, chosen in its form:
 药价合计 + 操作费 (fee), or a 自定价 (price) that covers its drugs. /combos lists them by group; the 新增联合模式 dialog
 adds one; /combo?id= edits or deletes it."""
 from ..db import LINE_PRICE, change, combo_total, db, one
 from ..ui import NO_ENTER, SAVED_LEAVING, esc, num, options, page
-from .drug import new_drug_dialog
+from .drug import STORE, new_drug_dialog
 from .rx import drug_pickers, ticked_drugs
 
 
@@ -57,7 +57,7 @@ def combos_page(q):  # GET /combos: one card per group; combos in no group (or a
         rows[g] = rows.get(g, "") + f'<tr><td><a class=row href="/combo?id={i}">{esc(n)}</a><td><small>{esc(ds)}</small><td>¥{total:.2f} <small>{how}</small>'
     cards = "".join(f'<div class=card><h3>{esc(title)}</h3><table>{rows.get(g) or "<tr><td><small>暂无</small>"}</table></div>'
                     for g, title in groups + [(None, "未分类")] if g is not None or None in rows)
-    return page(f'''<a class=back href="/">← 首页</a><div class=head><h2>💊💊 联合用药</h2>
+    return page(f'''<a class=back href="{STORE}">← 药房</a><div class=head><h2>💊💊 联合用药</h2>
         <button onclick="document.getElementById('newcombo').showModal()">+ 新增联合模式</button></div>{cards}{new_combo_dialog()}{new_drug_dialog()}''')
 
 

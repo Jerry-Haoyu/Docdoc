@@ -1,7 +1,9 @@
-"""Drugs: the 新增药品 dialog (opened from the portal, /drugs and the 病史 dialog), the list by 种类 (/drugs), the edit page, and delete."""
+"""Drugs: the 新增药品 dialog (opened from 设置 → 药房, /drugs and the 病史 dialog), the list by 种类 (/drugs), the edit page, and delete."""
 from ..db import ROUTES, change, db, one
 from ..ui import NO_ENTER, SAVED_LEAVING, dose, esc, measured, num, options, page
 from .rx import drug_row
+
+STORE = "/settings?tab=drugs"  # 药房: one layer up from the drugs and 联合用药
 
 
 def pack(unit, per, count):  # the amount a drug's price is for, e.g. 0.25g × 24; showUnit() in app.js writes the same while typing
@@ -40,14 +42,14 @@ def drugs_page(q):  # GET /drugs: every drug, one card per 种类
                         f'<td><small>{"默认 " + dose(count * (per or 1), u, per) if count else ""}</small>')
     cards = "".join(f'<div class=card><h3>{r} <small>{rows[k].count("<tr>")} 种</small></h3>'
                     f'<table>{rows[k] or "<tr><td><small>暂无</small>"}</table></div>' for k, r in enumerate(ROUTES))
-    return page(f'''<a class=back href="/">← 首页</a><div class=head><h2>💊 药品</h2>
+    return page(f'''<a class=back href="{STORE}">← 药房</a><div class=head><h2>💊 药品</h2>
         <button onclick="document.getElementById('newdrug').showModal()">+ 新增药品</button></div>{cards}{new_drug_dialog()}''')
 
 
 def drug_page(q):  # edit one drug
     did, name, maker, unit, route, price, cost, note, per_unit, count = one(
         "SELECT id, name, maker, unit, route, price, cost, note, dose, count FROM drug WHERE id=?", (int(q["id"]),))
-    return page(f'''<a class=back href="/">← 首页</a><form class=card method=post action=/drug data-autosave=close data-back="/" autocomplete=off>{NO_ENTER}<h2>编辑药品 {SAVED_LEAVING}</h2>
+    return page(f'''<a class=back href="{STORE}">← 药房</a><form class=card method=post action=/drug data-autosave=close data-back="{STORE}" autocomplete=off>{NO_ENTER}<h2>编辑药品 {SAVED_LEAVING}</h2>
         <input type=hidden name=id value={did}>
         <label>名字 <input name=name required value="{esc(name)}"></label>
         <label>种类 <select name=route>{options(((r, r) for r in ROUTES), ROUTES[route])}</select></label>
@@ -103,10 +105,10 @@ def save_drug(f):  # POST /drug: from the dialog (new drug), the edit page (with
                 "INSERT INTO drug(name, maker, route, price, cost, note, unit, dose, count) VALUES(?,?,?,?,?,?,?,?,?)", vals).lastrowid
             if "row" in f:
                 return f"/drug/row?id={did}"
-    return "/drugs" if "new" in f else "/"
+    return "/drugs" if "new" in f else STORE
 
 
 def delete_drug(f):  # POST /drug/delete: hidden, not removed, so old prescriptions and the ML matrix keep it
     with db:
         db.execute("UPDATE drug SET deleted=1 WHERE id=?", (int(f["id"]),))
-    return "/"
+    return STORE

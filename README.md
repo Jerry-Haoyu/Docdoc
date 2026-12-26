@@ -66,8 +66,8 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
   set it back to 0 to bring one back).
 - **Cloud copy:** `EMR_CLOUD=<Google Drive or 百度网盘 sync folder>` also keeps ONE `clinic.db` there, replaced by each
   day's backup, readable on any computer. Never put the live `clinic.db` (`EMR_DB`) in a sync folder.
-- **Leaves the clinic:** only the address typed for a new patient, sent to OpenStreetMap to draw its map (and to Apple
-  if you click 在 Apple 地图中打开). Names and records never leave this Mac.
+- **Leaves the clinic:** only the clinic's own address (设置), sent to OpenStreetMap to draw its map (and to Apple
+  if you click 在 Apple 地图中打开). Patients' names, addresses and records never leave this Mac.
 - **Off this Mac:** the backups are on the same disk as the data. Turn on Time Machine with an external drive
   (System Settings → General → Time Machine) so a broken or lost Mac does not lose the records.
 
@@ -101,6 +101,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 [Claude Code](https://claude.com/claude-code) (Claude Opus 5.6, by Anthropic) wrote the code and tests for these, to the clinic's requests:
 
 - the calendar for a 病史's date
+- 设置 in four panels: 药房 (drugs, 联合用药, surgeries, IV fluids and speed), 疾病与过敏, 护士站, 其他 (address, shortcuts)
 - 设置: 基础疾病 as a tree, each class with its diseases
 - prescriptions: drugs in the doctor's own order (▲ ▼), and the IV as bottle cards to drag
 - the measuring devices' pictures and readings in the 病史
@@ -108,13 +109,13 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - working by keyboard: Enter from box to box, to finish, and back
 - 总量 for units that are amounts themselves (160万 × 4 = 640万)
 - 另存为新药品 / 联合用药, and editing a 联合用药 straight from a 病史
-- 新病人: 身高, BMI (compared with the Chinese adult range), 职业, 工作单位; 住址 and 籍贯 suggest the places (down to the 村 / 镇) of the patients there are, by Chinese or pinyin
+- 新病人: 身高, BMI (compared with the Chinese adult range), 职业, 工作单位; 住址 and 籍贯 each suggest the places (down to the 村 / 镇) given there before, by Chinese or pinyin
 - 体重, and tabs to keep several patients open; the shortcuts one layer up and down
 - drug pickers with what is found beside what is added, the same drug in several bottles, and bottle cards edited on the spot
 - 目前治疗 for each 基础疾病
 - several measurements of each vital sign in a 病史, each with its time (Enter saves one)
-- the main page's 今日未结账: today's patients who have not paid, numbered from 1 each day
-- 今日未结账 and the tabs in the order patients are expected back to pay, from when the nurse started their IV (输液速度 is in 设置); a tab closes once its patient paid or the 病史 closed
+- the main page's 今日病人: today's patients, numbered from 1 each day, in two rows: 已结账, and 未结账
+- 未结账 and the tabs in the order patients are expected back to pay, from when the nurse started their IV (输液速度 is in 设置); a tab closes once its patient paid or the 病史 closed
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
 - 护士站: swipe a card right when the IV is set up, tap it for the patient's 病史 (fetched each time, not kept on the phone)
 - 护士站: age, sex, weight, 重 for 重症, 护士站提示 and 过敏提示 as coloured circles (糖, 前, 青 …), the fluid first, and a message saying what changed when the doctor edits a sent IV
