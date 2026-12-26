@@ -11,7 +11,7 @@ from .db import DB_PATH
 from .pages import combo, drug, nurse, patient, photo, portal, settings
 
 GET = {"/": portal.portal, "/station": portal.station, "/p": patient.patient_page, "/drug": drug.drug_page, "/drugs": drug.drugs_page, "/drug/row": drug.drug_row_page,
-       "/settings": settings.settings_page, "/nurse": nurse.nurse_page, "/nurse/history": nurse.history_page, "/match": search.match,
+       "/settings": settings.settings_page, "/nurse": nurse.nurse_page, "/nurse/history": nurse.history_page, "/nurse/patient": patient.nurse_records, "/match": search.match,
        "/combo": combo.combo_page, "/combos": combo.combos_page, "/camera": photo.camera_page, "/photos": photo.photos, "/img": photo.image}
 POST = {"/patient": patient.add_patient, "/patient/delete": patient.delete_patient, "/patient/history": patient.save_history, "/visit": patient.save_visit, "/visit/delete": patient.delete_visit,
         "/disease": patient.edit_diseases, "/disease/care": patient.save_care, "/send_iv": patient.send_iv, "/iv/order": patient.swap_bottles, "/pay": patient.pay, "/iv": nurse.iv_done, "/iv/skin": nurse.skin_done, "/iv/seen": nurse.seen, "/iv/undo": nurse.iv_undo,
@@ -20,7 +20,7 @@ POST = {"/patient": patient.add_patient, "/patient/delete": patient.delete_patie
 # The doctor's username and password: the first two lines of login.txt, next to the database. Read at every request, so a change
 # counts at once. The nurse's and the camera's pages need none (OPEN); everything else does, on this computer too.
 LOGIN = Path(DB_PATH).resolve().parent / "login.txt"
-OPEN = {"/nurse", "/nurse/history", "/iv", "/iv/skin", "/iv/undo", "/iv/seen", "/camera", "/photo"}
+OPEN = {"/nurse", "/nurse/history", "/nurse/patient", "/iv", "/iv/skin", "/iv/undo", "/iv/seen", "/camera", "/photo"}
 MAX_UPLOAD = 100_000_000  # bytes; a few phone photos at once
 # Each connection gets its own thread: browsers (the phone's Safari too) open spare connections and send nothing on them,
 # and a one-at-a-time server waits on such a connection while a real request (a photo upload) waits behind it.
@@ -99,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         if ctype.startswith("image/"):  # photos never change; don't re-download them on every refresh
             self.send_header("Cache-Control", "max-age=86400")
+        elif path.startswith("/nurse"):  # patients' records: not kept on the nurse's phone
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 

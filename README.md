@@ -23,7 +23,8 @@ folder and opens the browser, so it always runs the latest code. Rebuild it only
 
 ## Login
 
-The doctor's pages ask for a username and password (the browser remembers them; the nurse's and the camera's pages ask for none).
+The doctor's pages ask for a username and password (the browser remembers them; the nurse's and the camera's pages ask for none:
+anyone on the Wi-Fi can open 护士站 and read the 病史 of the patients waiting there, but of no others).
 Both are in `~/小诊所数据/login.txt`, next to the database: **line 1 the username, line 2 the password**. The first start makes
 it, with a random password. To change them, edit the file in TextEdit and save; no restart. Forgot it? Look in the file.
 With `EMR_DB=test.db` the file is `login.txt` in this folder. The Wi-Fi traffic itself is not encrypted (http).
@@ -113,6 +114,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - several measurements of each vital sign in a 病史, each with its time (Enter saves one)
 - the main page's 今日未结账: today's patients who have not paid, numbered from 1 each day
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
+- 护士站: swipe a card right when the IV is set up, tap it for the patient's 病史 (fetched each time, not kept on the phone)
 - 护士站: age, sex, weight, 重 for 重症, 护士站提示 and 过敏提示 as coloured circles (糖, 前, 青 …), the fluid first, and a message saying what changed when the doctor edits a sent IV
 
 ## Credits

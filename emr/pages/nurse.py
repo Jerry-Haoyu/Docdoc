@@ -1,5 +1,5 @@
-"""Nurse side, on the nurse's phone: the IV queue (tap a card = IV set up; a red one first = 皮试 done), and 历史 (the last 15, 撤回 puts one back).
-Every tap shows a notification on the doctor's Mac."""
+"""Nurse side, on the nurse's phone: the IV queue (swipe a card right = IV set up; a red one first = 皮试 done; tap it = the patient's 病史,
+patient.nurse_records), and 历史 (the last 15, 撤回 puts one back). Every swipe shows a notification on the doctor's Mac."""
 import json, subprocess, sys
 
 from ..db import FLUIDS, LINE, MARKS, RX_LINE, db, fluid_color
@@ -96,10 +96,10 @@ def skin_drugs(vid):  # the IV drugs to test, names only: the amounts come with 
 
 
 def nurse_page(q):
-    # a red card has its own address: a double tap on it cannot also count as 配置完成
-    cards = "".join(f'''<button class="card wait skin" formaction=/iv/skin name=v value={vid}>{who(pid, name, *rest)}<small>已等{mins}分钟</small>
-        <p>皮试｜{skin_drugs(vid)}</p><small>点击：皮试通过（阴性），可以配置</small></button>''' if skin else f'''<button class="card wait" name=v value={vid}>{who(pid, name, *rest)}<small>已等{mins}分钟</small>
-        <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, pid, name, mins, skin, *rest in iv_queue())
+    # The button lies under the card, a swipe uncovers and presses it (app.js). A red card's has its own address: sent twice, it cannot also count as 配置完成
+    cards = "".join(f'''<div class=swipe><button formaction=/iv/skin name=v value={vid}>✓ 皮试通过</button><a class="card wait skin" draggable=false href="/nurse/patient?v={vid}">{who(pid, name, *rest)}<small>已等{mins}分钟</small>
+        <p>皮试｜{skin_drugs(vid)}</p><small>右滑 →：皮试通过（阴性），可以配置<br>点击：看病史</small></a></div>''' if skin else f'''<div class=swipe><button name=v value={vid}>✓ 配置完成</button><a class="card wait" draggable=false href="/nurse/patient?v={vid}">{who(pid, name, *rest)}<small>已等{mins}分钟</small>
+        <p>{iv_lines(vid)}</p><small>右滑 →：配置完成，开始输液<br>点击：看病史</small></a></div>''' for vid, pid, name, mins, skin, *rest in iv_queue())
     return page(f'''<body class=nurse><div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
         <form method=post action=/iv><div id=live>{cards or "<div class=card>暂无等待注射的病人</div>"}{changes()}</div></form>''', refresh=True, title="护士站")
 
@@ -122,7 +122,7 @@ def notify(vid, title):  # a notification on the doctor's Mac: title + the patie
                     "-e", "end run", name, title])
 
 
-def skin_done(f):  # POST /iv/skin: tapped a red card: 皮试 passed, the card turns orange
+def skin_done(f):  # POST /iv/skin: swiped a red card: 皮试 passed, the card turns orange
     vid = int(f["v"])
     with db:
         cur = db.execute("UPDATE visit SET skin = 2 WHERE id=? AND skin = 1 AND iv_sent IS NOT NULL", (vid,))
@@ -131,7 +131,7 @@ def skin_done(f):  # POST /iv/skin: tapped a red card: 皮试 passed, the card t
     return "/nurse"
 
 
-def iv_done(f):  # POST /iv: tapped a card
+def iv_done(f):  # POST /iv: swiped a card
     vid = int(f["v"])
     with db:
         cur = db.execute("""UPDATE visit SET iv_done = datetime('now', 'localtime')
@@ -141,7 +141,7 @@ def iv_done(f):  # POST /iv: tapped a card
     return "/nurse"
 
 
-def iv_undo(f):  # POST /iv/undo (撤回): back in the queue, e.g. tapped by mistake
+def iv_undo(f):  # POST /iv/undo (撤回): back in the queue, e.g. swiped by mistake
     vid = int(f["v"])
     with db:
         cur = db.execute("UPDATE visit SET iv_done = NULL WHERE id=? AND iv_done IS NOT NULL AND paid IS NULL", (vid,))

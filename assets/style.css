@@ -56,7 +56,11 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 .bare .wait{margin:.4em 0;padding:.6em .8em}.wait.head{display:flex}.wait>a{color:inherit}.wait button{white-space:nowrap}
 /* nurse's phone: everything large, the drugs above all */
 .nurse{font-size:20px}.nurse .head button{white-space:nowrap}.nurse b{font-size:24px}.nurse small{font-size:17px}.nurse p{font-size:22px;line-height:1.5;margin:.5em 0}
-button.card{width:100%;text-align:left}button.card:active{filter:brightness(.9)}  /* nurse: the whole card is the button */
+/* a waiting patient: the card slides right off its green button (app.js) */
+.swipe{position:relative;overflow:hidden;margin:.8em 0;border-radius:10px}.swipe>button{position:absolute;inset:0;width:100%;margin:0;background:#16a34a;text-align:left;font-weight:bold}
+.swipe>.card{position:relative;margin:0;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.swipe>.card:active{filter:brightness(.9)}
+/* that patient's 病史: the timeline, downwards */
+.axis{margin:1em 0 1em .4em;padding-left:1.2em;border-left:2px solid #6b7280}.axis .box{margin:.8em 0;padding:.5em .7em;font-size:inherit;background:#fff}.axis .dot{position:absolute;top:1em;left:calc(-1.2em - 8px)}
 /* new patient: 住址 on a map (drawMap in app.js) */
 .map{position:relative;overflow:hidden;height:260px;border:1px solid #e5e7eb;border-radius:8px;background:#f2efe9}
 .map img{position:absolute;width:256px;height:256px}

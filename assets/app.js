@@ -939,10 +939,37 @@ function live() {
     try {
       const fresh = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
       const part = document.getElementById('live') ? '#live' : 'body', now = document.querySelector(part), next = fresh.querySelector(part);
-      if (next && now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
+      if (next && !swiping && now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
     } catch (e) {}  // server restarting or Wi-Fi gone: try again in 2 s
   }, 2000);
 }
+// Nurse's phone: a card swiped right presses the button under it (配置完成 / 皮试通过); a tap follows its link, to the 病史
+let swiping = null, slid = 0;  // {card, x: where the finger came down}, kept once let go far enough: the page is on its way out; px moved
+document.addEventListener('pointerdown', e => {
+  const card = e.target.closest?.('.swipe>a');
+  if (!e.isPrimary || swiping?.done) return;
+  slid = 0;
+  swiping = card && !e.button ? {card, x: e.clientX} : null;
+});
+document.addEventListener('pointermove', e => {
+  if (!swiping || swiping.done || !e.isPrimary) return;
+  slid = Math.max(0, e.clientX - swiping.x);
+  swiping.card.style.transform = `translateX(${slid}px)`;
+});
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, e => {  // cancel: the page scrolls instead
+  if (!swiping || swiping.done || !e.isPrimary) return;
+  const {card} = swiping;
+  if (type === 'pointerup' && slid > card.offsetWidth * .4) {
+    swiping.done = true;
+    card.style.transform = 'translateX(100%)';
+    card.previousElementSibling.click();
+  } else {
+    card.style.transform = '';
+    swiping = null;
+  }
+});
+document.addEventListener('click', e => { if (e.detail && slid > 10 && e.target.closest?.('.swipe>a')) e.preventDefault(); });  // a swipe given up is no tap
+addEventListener('pageshow', e => { if (e.persisted && location.pathname.startsWith('/nurse')) location.reload(); });  // back to a page the phone kept: ask the server again
 // Address -> approximate spot on an OpenStreetMap map (new patient, and 医院地址 in settings). Only the address is sent,
 // to OpenStreetMap's free geocoder (Nominatim, max 1 request a second); it rarely knows Chinese house numbers, so it
 // falls back to the street. data-near="lat,lon" (the clinic) limits the search to about 30 km around it, so a street

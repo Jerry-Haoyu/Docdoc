@@ -31,13 +31,13 @@ skin = lambda: db.execute("SELECT skin, iv_done IS NOT NULL FROM visit WHERE id=
 nurse.skin_done({"v": str(v)}); assert skin() == (None, 0)  # not sent yet: nothing to tap
 assert "先皮试" in visit_card(v)
 send_iv({"v": str(v), "skin": "1"})
-assert card()[0].endswith('<button class="card wait skin" formaction=/iv/skin name=v ') and "<p>皮试｜头孢（&lt;厂&gt;）、地塞米松</p>" in card()[1]
+assert card()[0].endswith('<button formaction=/iv/skin name=v ') and "<p>皮试｜头孢（&lt;厂&gt;）、地塞米松</p>" in card()[1]
 assert "等待皮试" in visit_card(v) and "等待皮试" in station({})
 nurse.iv_done({"v": str(v)}); assert skin() == (1, 0)  # no IV before the 皮试
 n = len(sent)
 nurse.skin_done({"v": str(v)}); nurse.skin_done({"v": str(v)})  # tapped twice: still only the 皮试
 assert skin() == (2, 0) and sent[n:] == ["皮试通过，等待注射"]
-assert card()[0].endswith('<button class="card wait" name=v ') and "头孢（&lt;厂&gt;） 2g" in card()[1] and "皮试通过" in visit_card(v)
+assert card()[0].endswith('<div class=swipe><button name=v ') and "头孢（&lt;厂&gt;） 2g" in card()[1] and "皮试通过" in visit_card(v)
 nurse.iv_done({"v": str(v)}); assert skin() == (2, 1)
 nurse.iv_undo({"v": str(v)}); assert skin() == (2, 0) and "皮试｜" not in nurse.nurse_page({})  # 撤回: orange, no second 皮试
 # the 处方 changed while the nurse has it: a drug the 皮试 did not cover is tested first; no IV drug left, no card
@@ -63,7 +63,7 @@ save_settings({"kind": "allergy_mark", "name": "前列腺", "mark": "过", "colo
 db.execute("UPDATE patient SET weight = 60.5 WHERE id = 1")
 save_visit({**two, "intensive": "1"})
 for html in (nurse.nurse_page({}), station({})):
-    mine = next(c for c in re.split("<button class=\"card|<div class=\"card", html) if nurse.HEAVY in c)
+    mine = next(c for c in re.split("<a class=\"card|<div class=\"card", html) if nurse.HEAVY in c)
     assert html.count(nurse.HEAVY) == 1 and "岁 60.5kg</small>" in mine and orange in mine and '--c:#123456">过</span>' in mine and "敏" not in mine
 assert nurse.HEAVY in visit_card(v) and "name=intensive value=1 checked" in patient_page({"id": "1", "v": str(v), "edit": "1"})
 i, = db.execute("SELECT id FROM choice WHERE kind = 'allergy_mark'").fetchone()
@@ -92,4 +92,15 @@ swap_bottles({"v": str(v), "a": "1", "b": "2"}); db.execute("UPDATE visit SET iv
 save_visit({**two, "b2": "1", "t4": "on", "n4": "1"}); assert all(x in toast() for x in ("加 新加 1g", "改了同瓶", "3g → 2g"))
 save_visit({"id": "1", "v": str(v), "t4": "on", "n4": "1"}); assert "去掉 头孢" in toast()
 save_visit({"id": "1", "v": str(v), "t3": "on", "n3": "6"}); assert "已取消静脉注射" in toast() and v not in queue()
+# a card tapped: the patient's 病史, newest first, nothing to change there; only while they wait
+from emr.pages.patient import nurse_records
+with db:
+    db.execute("INSERT INTO patient(id, name) VALUES(2, '李四')")
+    db.execute("""INSERT INTO visit(id, patient_id, created, note, iv_sent, deleted) VALUES(70, 2, '2025-01-02 10:00', '诊断：<旧>', NULL, 0),
+        (71, 2, '2025-03-04 10:00', '诊断：新', datetime('now', 'localtime'), 0), (72, 2, '2025-02-03 10:00', '诊断：删了', NULL, 1)""")
+html = nurse_records({"v": "71"})
+body = html.split("<body")[1]
+assert body.index("2025-03-04") < body.index("2025-01-02") and "&lt;旧&gt;" in body and "删了" not in body and "王芳" not in body and "<form" not in body and "/p?" not in body
+assert "不在等待" in nurse_records({"v": "70"}) and "李四" not in nurse_records({"v": "70"})  # not sent to the nurse
+nurse.iv_done({"v": "71"}); assert "李四" not in nurse_records({"v": "71"})
 print("ok")

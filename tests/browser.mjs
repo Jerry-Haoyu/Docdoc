@@ -278,7 +278,7 @@ const shot = async f => { if (process.env.SHOT4) (await import('fs')).writeFileS
 await shot('doctor.png'); await ev(`document.querySelector('[action="/send_iv"] [name=skin]').click()`); await sleep(900);
 await open('/nurse'); const look = () => ev(`(c => [getComputedStyle(c).backgroundColor, c.querySelector('p').innerText])(document.querySelector('.wait'))`);
 check('皮试 first: red', await look(), ['rgb(220, 38, 38)', '皮试｜头孢']); await shot('red.png');
-await ev(`document.querySelector('.wait').click()`); await sleep(900); check('one tap: orange', await look(), ['rgb(253, 186, 116)', '头孢 0.75g × 3 = 2.25g']); await shot('orange.png');
+await ev(`document.querySelector('.swipe>button').click()`); await sleep(900); check('皮试 passed: orange', await look(), ['rgb(253, 186, 116)', '头孢 0.75g × 3 = 2.25g']); await shot('orange.png');
 await open('/p?id=1&v=1&edit=1'); await ev(`${row(1)}.querySelector('.qty').value = 9`); await sleep(2800);
 const nurse = () => ev(`fetch('/nurse').then(r => r.text()).then(t => /× (\\d+) =/.exec(t)[1])`);
 check('sent to the nurse: not while typing', await nurse(), '3'); await shut(); check('but on closing', await nurse(), '9');
@@ -499,6 +499,15 @@ check('重 on the main page too', await station(`d.querySelector('.wait .mark').
 await cmd('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: true}); await open('/nurse'); await photo('nurse.png');
 check('nurse: who', await ev(`document.querySelector('.wait').innerText.split('\\n')[0]`), '测试 女 34岁 重 糖 已等0分钟'); check('nurse: told what', await ev(`document.querySelector('.toast').innerText.replace(/（\\d\\d:\\d\\d）/, '').split('\\n').join('|')`), '医生修改了 测试 的处方|改了药品：加 头孢 0.75g × 3 = 2.25g；维生素C 2g → 3g|改了溶媒：维生素C 默认 → 0.9%氯化钠|点击关闭');
 check('no tabs there', await ev(`document.querySelectorAll('.tabs').length`), 0); await ev(`document.querySelector('.toast').click()`); await sleep(700); check('tapped: gone, still waiting', [await ev(`document.querySelectorAll('.toast').length`), await ev(`document.querySelectorAll('.wait').length`)], [0, 1]);
+// a card: tapped, its 病史; swiped a little, nothing; swiped far, done
+const spot = () => ev(`(r => [r.x + 40, r.y + 20])(document.querySelector('.swipe>a').getBoundingClientRect())`);
+const swipe = async far => { const [x, y] = await spot(), touch = (type, dx) => cmd('Input.dispatchTouchEvent', {type, touchPoints: type === 'touchEnd' ? [] : [{x: x + dx, y}]});
+  await touch('touchStart', 0); for (let k = 1; k <= 8; k++) { await touch('touchMove', far * k / 8); await sleep(20); } if (far > 100) await photo('swipe.png'); await touch('touchEnd'); await sleep(900); };
+await cmd('Emulation.setTouchEmulationEnabled', {enabled: true});
+await swipe(60); check('a short swipe: back in place', [await at(), await ev(`document.querySelector('.swipe>a').style.transform`)], ['/nurse', '']);
+await swipe(0); check('a tap: the 病史', [(await at()).split('?')[0], await ev(`document.querySelectorAll('.axis .box').length > 0`), await ev(`fetch(location.href).then(r => r.headers.get('Cache-Control'))`)], ['/nurse/patient', true, 'no-store']); await photo('records.png');
+await ev(`document.querySelector('.back').click()`); await sleep(700); await swipe(220); check('a long swipe: gone, in 历史', [await at(), await ev(`document.querySelectorAll('.wait').length`), await ev(`fetch('/nurse/history').then(r => r.text()).then(t => t.includes('撤回'))`)], ['/nurse', 0, true]);
+await cmd('Emulation.setTouchEmulationEnabled', {enabled: false});
 await cmd('Emulation.setDeviceMetricsOverride', {width: 1300, height: 1000, deviceScaleFactor: 1, mobile: false});
 // 设置: colours, 快捷键
 await open('/settings'); await ev(`(c => { c.value = '#7c3aed'; c.dispatchEvent(new Event('change', {bubbles: true})); })(document.querySelector('[name=c0]'))`); await sleep(500); await open('/p?id=1'); check('a colour picked: on the bottle', await ev(`[...document.querySelectorAll('.fluidbar')].map(x => getComputedStyle(x).fill).join(' ')`), 'rgb(124, 58, 237) rgb(156, 163, 175)'); await ev(`document.querySelector('.ivcards').scrollIntoView({block: 'center'})`); await photo('colors.png');

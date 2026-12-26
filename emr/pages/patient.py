@@ -8,7 +8,7 @@ from . import photo
 from ..db import FLUIDS, HISTORY, PAY_METHODS, LINE, LINE_PRICE, RX_LINE, SITES, STATES, VITALS, change, db, fluid_color, one, setting, state
 from ..ui import NO_ENTER, SAVED, age, dose, esc, map_box, measured, num, options, page, search_box, tag
 from .drug import new_drug_dialog
-from .nurse import HEAVY, bottles, changed
+from .nurse import HEAVY, bottles, changed, iv_queue, who
 from .rx import amount, drug_pickers, fluid_boxes, picker, row, split, ticked_drugs
 
 
@@ -30,6 +30,13 @@ def patient_form(p=None, name=""):  # 新病人 (name: from the home page's sear
                 f'{map_box()}{"" if pid else "<button>创建</button>"}</form>')
 
 
+def visits_of(pid):  # a patient's 病史, oldest first, as timeline() and nurse_records() show them
+    return db.execute("""SELECT id, created, site, note, iv_sent, iv_done, paid, pay_method,
+        (SELECT group_concat(d.name, '、') FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id = visit.id),
+        (SELECT group_concat(c.name, '、') FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id = visit.id), COALESCE(edited, created)
+        FROM visit WHERE patient_id=? AND NOT deleted ORDER BY created, id""", (pid,)).fetchall()
+
+
 def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in the 修改病史 dialog] [&info=1: 修改信息] [&add=disease / allergy: one was just added]; no id: 新病人 [&name=]
     photo.open_visit = None  # until a 病史 is shown below: the phone must not upload into the last patient's record
     if "id" not in q:
@@ -39,10 +46,7 @@ def patient_page(q):  # ?id=patient [&v=visit to open] [&edit=1: also open it in
     if "info" in q:
         return patient_form((pid, *row))
     name, sex, dob, phone, address, origin, weight = row
-    visits = db.execute("""SELECT id, created, site, note, iv_sent, iv_done, paid, pay_method,
-        (SELECT group_concat(d.name, '、') FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id = visit.id),
-        (SELECT group_concat(c.name, '、') FROM op JOIN choice c ON c.id = op.choice_id WHERE op.visit_id = visit.id), COALESCE(edited, created)
-        FROM visit WHERE patient_id=? AND NOT deleted ORDER BY created, id""", (pid,)).fetchall()
+    visits = visits_of(pid)
     vid = int(q.get("v", visits[-1][0])) if visits else None
     now = tag(state(*visits[-1][4:7], visits[-1][-1])) if visits else ""
     delete = f'''<form method=post action=/patient/delete><input type=hidden name=id value={pid}>
@@ -103,6 +107,18 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
                   f'<br><small>{esc("、".join(filter(None, (drugs, ops))))}</small></a>{delete}</div>'
                   f'<div class="dot {STATES[state(sent, done, paid, edited)][1]}" style="{col}"></div>')
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
+
+
+def nurse_records(q):  # GET /nurse/patient?v=: a card tapped: that patient's 病史 down a time axis, the newest first, to read only
+    # No login on the nurse's phone, so only for a patient waiting now: nobody on the Wi-Fi can go through all patients by number
+    row, boxes = next((r for r in iv_queue() if r[0] == int(q["v"])), None), ""
+    if row:
+        vid, pid, name, _, _, *rest = row
+        for i, created, site, note, sent, done, paid, _, drugs, ops, edited in reversed(visits_of(pid)):
+            boxes += f'''<div class="box{" sel" if i == vid else ""}"><div class="dot {STATES[state(sent, done, paid, edited)][1]}"></div><b>{created[:10]}</b> {esc(site or "")}
+                <div class=dx-text>{esc(note or "")}</div><small>{esc("、".join(filter(None, (drugs, ops))))}</small></div>'''
+    return page(f'''<body class=nurse><div class=head><span>{who(pid, name, *rest) if row else ""}</span><a class=back href=/nurse><button class=gray>← 返回</button></a></div>
+        {f"<div class=axis>{boxes}</div>" if row else "<div class=card>这位病人已不在等待</div>"}''', title="护士站")
 
 
 def past_history(pid):
