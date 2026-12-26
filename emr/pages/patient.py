@@ -2,6 +2,7 @@
 and the open 病史 with checkout."""
 import json, re
 from datetime import date, datetime, timedelta
+from urllib.parse import urlencode
 
 from . import photo
 
@@ -9,7 +10,7 @@ from ..db import FLUIDS, HISTORY, PAY_METHODS, LINE, LINE_PRICE, RX_LINE, SITES,
 from ..search import PLACES
 from ..ui import NO_ENTER, SAVED, age, dose, esc, measured, num, options, page, search_box, tag
 from .drug import new_drug_dialog
-from .nurse import HEAVY, bottles, changed, iv_queue, who
+from .nurse import HEAVY, bottles, changed, iv_lines, other_lines, plain
 from .rx import amount, drug_pickers, fluid_boxes, picker, row, split, ticked_drugs
 
 
@@ -148,16 +149,15 @@ def timeline(pid, visits, selected):  # boxes alternate above / below an arrow; 
     return f'<div class=tl><div class=line style="grid-column:1/{len(visits) + 2}"></div>{boxes}</div>'
 
 
-def nurse_records(q):  # GET /nurse/patient?v=: a card tapped: that patient's 病史 down a time axis, the newest first, to read only
-    # No login on the nurse's phone, so only for a patient waiting now: nobody on the Wi-Fi can go through all patients by number
-    row, boxes = next((r for r in iv_queue() if r[0] == int(q["v"])), None), ""
-    if row:
-        vid, pid, name, _, _, *rest = row
-        for i, created, site, note, sent, done, paid, _, drugs, ops, edited in reversed(visits_of(pid)):
-            boxes += f'''<div class="box{" sel" if i == vid else ""}"><div class="dot {STATES[state(sent, done, paid, edited)][1]}"></div><b>{created[:10]}</b> {esc(site or "")}
-                <div class=dx-text>{esc(note or "")}</div><small>{esc("、".join(filter(None, (drugs, ops))))}</small></div>'''
-    return page(f'''<body class=nurse><div class=head><span>{who(pid, name, *rest) if row else ""}</span><a class=back href=/nurse><button class=gray>← 返回</button></a></div>
-        {f"<div class=axis>{boxes}</div>" if row else "<div class=card>这位病人已不在等待</div>"}''', title="护士站")
+def nurse_records(q):  # GET /nurse/patient?id= [&v=: the 病史 tapped in 历史, marked] [&q=: what was searched, to go back to]: a patient's 处方 down a time axis, the newest first
+    # No login on the nurse's phone, and any patient by number: so the 处方 and nothing else, no 病史 text, surgery, 基础疾病, phone, 结账 ...
+    pid = int(q["id"])
+    name, sex, dob = one("SELECT name, sex, dob FROM patient WHERE id=? AND NOT deleted", (pid,))
+    boxes = "".join(f'''<div class="box{" sel" if str(i) == q.get("v") else ""}"><div class="dot blue"></div><b>{created[:10]}</b>{lines}</div>'''
+                    for i, created, *_ in reversed(visits_of(pid)) if (lines := iv_lines(i) + other_lines(i)))
+    back = "/nurse/search?" + urlencode({"q": q["q"]}) if "q" in q else "/nurse/history"
+    return page(f'''<body class=nurse><div class=head><span>{plain(name, sex, dob)}</span><a class=back href="{esc(back)}"><button class=gray>← 返回</button></a></div>
+        {f"<div class=axis>{boxes}</div>" if boxes else "<div class=card>还没有处方</div>"}''', title="护士站")
 
 
 def past_history(pid):

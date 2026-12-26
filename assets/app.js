@@ -490,7 +490,7 @@ document.addEventListener('mousemove', e => {
   tip.style.top = (e.clientY + tip.offsetHeight + 24 > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 16) + 'px';
 });
 document.documentElement.addEventListener('mouseleave', () => { const tip = document.getElementById('tip'); if (tip) tip.hidden = true; });
-// Home page: < and > turn the pages of its first block: 今日病人, and two of 数据
+// Home page: < and > turn the pages of its first block: 今日病人, and 数据
 function turn(button, by) {
   const data = button.closest('.data'), pages = [...data.querySelectorAll('.pages > *')], [prev, next] = data.querySelectorAll('.totals button');
   const at = data.dataset.page = +data.dataset.page + by;
@@ -703,7 +703,7 @@ let clicked = null;  // the button last pressed with the mouse: the cursor is on
 document.addEventListener('pointerdown', e => { clicked = e.target.closest?.('button'); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Tab') clicked = null; }, true);
 let entered = 0, enteredIn = null, sent = 0;  // when Enter was last pressed, and in which window; when a form was last sent
-document.addEventListener('submit', e => { sent = e.timeStamp; }, true);
+document.addEventListener('submit', e => { sent = e.timeStamp; if (e.target.matches('.person')) stored('left', Date.now()); }, true);  // left: one Enter too many does not leave the new patient's page again
 document.addEventListener('keydown', e => {  // Enter twice quickly, anywhere in a window: save and close it. The first one does what it always does
   if (e.key !== 'Enter' || e.repeat || e.shiftKey || e.isComposing || e.keyCode === 229) return;
   const twice = e.timeStamp - entered < 300, top = () => [...document.querySelectorAll('dialog[open]')].pop(), dialog = top(), first = entered, last = enteredIn;
@@ -944,11 +944,17 @@ if (DOCTOR) {
 }
 // Shortcuts (设置, 快捷键; KEYS from ui.page): home saves and goes one layer up: 病史 -> its patient -> main page; back goes down again the
 // same way, each as it was left ('down', the places gone up from; forgotten once one goes elsewhere). On the main page without any: to the last page
-const MODIFIERS = {Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧'}, KEYNAMES = {ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '空格', ...MODIFIERS};
+const MODIFIERS = {Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧'}, KEYNAMES = {ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: '空格', Double: '连按两次', ...MODIFIERS};
 const pressed = e => [...Object.keys(MODIFIERS).filter(m => e.getModifierState(m)), e.code].join('+');  // by the key's place: ⌥ changes its letter
 const shown = keys => keys.split('+').map(k => KEYNAMES[k] || k.replace(/^(Key|Digit)/, '')).join(' ');
+const newForm = () => document.querySelector('form.person:not([data-autosave])');
 function shortcut(which) {  // -> was there anything to do?
   if (!DOCTOR) return false;
+  if (which === 'save') {  // 创建, once: not if the first Enter sent it already. What that Enter chose in a search box is in first
+    const form = newForm();
+    if (form && performance.now() - (sent || -1e4) > 1500) Promise.resolve(choosing).then(() => form.requestSubmit());
+    return !!form;
+  }
   if (which === 'older' || which === 'newer') return visitBy(which === 'older' ? -1 : 1);
   if (which === 'left' || which === 'right') return tabBy(which === 'left' ? -1 : 1);
   if (which === 'home') return up();
@@ -986,13 +992,19 @@ async function layer(url, down, to) {  // url, down: worked out after saving, wh
   if (to) stored('goto', to);
   location = typeof url === 'string' ? url : url();
 }
+let enterAt = -1e4;  // the last Enter, for Double+Enter
 if (DOCTOR) {
   if (!stored('layer')) sessionStorage.removeItem('down');
   sessionStorage.removeItem('layer');
 }
 document.addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229) return;
-  const keys = pressed(e), which = Object.keys(KEYS).find(k => KEYS[k] === keys);
+  let keys = pressed(e);
+  if (keys === 'Enter' && !e.repeat) {
+    if (e.timeStamp - enterAt < 300) keys = 'Double+Enter';
+    enterAt = keys === 'Enter' ? e.timeStamp : -1e4;
+  } else if (!e.repeat) enterAt = -1e4;
+  const which = Object.keys(KEYS).find(k => KEYS[k] === keys && (k !== 'save' || newForm()));
   if (e.target.matches?.('.keybox') && e.key !== 'Tab') return setKey(e, keys);
   if (!which || self === top && !DOCTOR) return;
   // in the 护士站 and 图片 frames too. Nothing to do: it moves the cursor in a text box as usual, but never goes through the browser's history
@@ -1004,8 +1016,8 @@ function setKey(e, keys) {  // 设置: the next keys pressed in the box are the 
   e.preventDefault();
   e.stopImmediatePropagation();
   if (e.key in MODIFIERS || e.repeat) return;
-  const {form, dataset: {key}} = e.target, ok = /^(Meta|Control|Alt)\+|^(Shift\+)?F\d/.test(keys), taken = Object.keys(KEYS).some(k => k !== key && KEYS[k] === keys);
-  if (!ok || taken) return void (form.querySelector('.said').textContent = taken ? '另一个快捷键已经用了 ' + shown(keys) : shown(keys) + ' 不行：要带 ⌘、⌃ 或 ⌥');
+  const {form, dataset: {key}} = e.target, ok = /^(Meta|Control|Alt)\+|^(Shift\+)?F\d/.test(keys) || key === 'save' && keys === 'Double+Enter', taken = Object.keys(KEYS).some(k => k !== key && KEYS[k] === keys);
+  if (!ok || taken) return void (form.querySelector('.said').textContent = key === 'save' && keys === 'Enter' ? '再快按一次 Enter' : taken ? '另一个快捷键已经用了 ' + shown(keys) : shown(keys) + ' 不行：要带 ⌘、⌃ 或 ⌥');
   for (const k in KEYS) form.elements[k].value = k === key ? keys : KEYS[k];
   form.submit();
 }
@@ -1024,36 +1036,20 @@ function live() {
     try {
       const fresh = new DOMParser().parseFromString(await (await fetch(location.href)).text(), 'text/html');
       const part = document.getElementById('live') ? '#live' : 'body', now = document.querySelector(part), next = fresh.querySelector(part);
-      if (next && !swiping && now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
+      if (next && !now.querySelector('button:active') && now.innerHTML !== next.innerHTML) now.innerHTML = next.innerHTML;
     } catch (e) {}  // server restarting or Wi-Fi gone: try again in 2 s
   }, 2000);
 }
-// Nurse's phone: a card swiped right presses the button under it (配置完成 / 皮试通过); a tap follows its link, to the 病史
-let swiping = null, slid = 0;  // {card, x: where the finger came down}, kept once let go far enough: the page is on its way out; px moved
-document.addEventListener('pointerdown', e => {
-  const card = e.target.closest?.('.swipe>a');
-  if (!e.isPrimary || swiping?.done) return;
-  slid = 0;
-  swiping = card && !e.button ? {card, x: e.clientX} : null;
-});
-document.addEventListener('pointermove', e => {
-  if (!swiping || swiping.done || !e.isPrimary) return;
-  slid = Math.max(0, e.clientX - swiping.x);
-  swiping.card.style.transform = `translateX(${slid}px)`;
-});
-for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, e => {  // cancel: the page scrolls instead
-  if (!swiping || swiping.done || !e.isPrimary) return;
-  const {card} = swiping;
-  if (type === 'pointerup' && slid > card.offsetWidth * .4) {
-    swiping.done = true;
-    card.style.transform = 'translateX(100%)';
-    card.previousElementSibling.click();
-  } else {
-    card.style.transform = '';
-    swiping = null;
-  }
-});
-document.addEventListener('click', e => { if (e.detail && slid > 10 && e.target.closest?.('.swipe>a')) e.preventDefault(); });  // a swipe given up is no tap
+// Nurse's phone, 查询病人: the patients found, while typing; the address keeps what was typed, for coming back
+async function findRecords(input) {
+  const n = input.n = (input.n || 0) + 1, url = '/nurse/search?q=' + encodeURIComponent(input.value.trim());
+  const r = await fetch(url);
+  if (!r.ok) return;
+  const found = (await parsed(r)).getElementById('found');
+  if (n !== input.n) return;  // a newer keystroke is already being answered
+  document.getElementById('found').replaceWith(found);
+  history.replaceState(null, '', url);
+}
 addEventListener('pageshow', e => { if (e.persisted && location.pathname.startsWith('/nurse')) location.reload(); });  // back to a page the phone kept: ask the server again
 // Address -> approximate spot on an OpenStreetMap map (医院地址 in settings). Only that address is sent,
 // to OpenStreetMap's free geocoder (Nominatim, max 1 request a second); it rarely knows Chinese house numbers, so it

@@ -1,8 +1,11 @@
-"""Nurse side, on the nurse's phone: the IV queue (swipe a card right = IV set up; a red one first = 皮试 done; tap it = the patient's 病史,
-patient.nurse_records), and 历史 (the last 15, 撤回 puts one back). Every swipe shows a notification on the doctor's Mac."""
+"""Nurse side, on the nurse's phone, two tabs. 输液队列: the IV queue (tap a card = IV set up; a red one first = 皮试 done) and its 历史 (the last 15:
+撤回 puts one back, a tap opens the patient's 处方 so far, patient.nurse_records). 查询病人: the same for any patient.
+Every IV set up shows a notification on the doctor's Mac."""
 import json, subprocess, sys
+from urllib.parse import urlencode
 
-from ..db import FLUIDS, LINE, MARKS, RX_LINE, db, fluid_color
+from ..db import FLUIDS, LINE, MARKS, ROUTES, RX_LINE, db, fluid_color, one
+from ..search import match
 from ..ui import age, dose, esc, num, page
 
 
@@ -95,23 +98,46 @@ def skin_drugs(vid):  # the IV drugs to test, names only: the amounts come with 
         "SELECT d.name, d.maker FROM rx JOIN drug d ON d.id = rx.drug_id WHERE rx.visit_id=? AND d.route = 1 ORDER BY rx.id", (vid,)))
 
 
+def other_lines(vid):  # the drugs that are no IV, one a line: 口服｜布洛芬 6粒
+    return "".join(f'<span class=iv style="--bar:#9ca3af">{ROUTES[route]}｜{esc(n)}{f"（{esc(m)}）" if m else ""} {dose(qt, u, per)}</span>' for n, m, qt, route, _, u, per in db.execute(
+        f"""SELECT d.name, d.maker, rx.qty, d.route, {RX_LINE} FROM rx JOIN drug d ON d.id = rx.drug_id JOIN visit ON visit.id = rx.visit_id
+        WHERE rx.visit_id=? AND d.route != 1 ORDER BY rx.id""", (vid,)))
+
+
+def tabs(at):
+    return "<nav class=panels>" + "".join(f'<a{" class=now" if url == at else ""} href="{url}">{title}</a>' for url, title in (("/nurse", "💉 输液队列"), ("/nurse/search", "🔍 查询病人"))) + "</nav>"
+
+
 def nurse_page(q):
-    # The button lies under the card, a swipe uncovers and presses it (app.js). A red card's has its own address: sent twice, it cannot also count as 配置完成
-    cards = "".join(f'''<div class=swipe><button formaction=/iv/skin name=v value={vid}>✓ 皮试通过</button><a class="card wait skin" draggable=false href="/nurse/patient?v={vid}">{who(pid, name, *rest)}<small>已等{mins}分钟</small>
-        <p>皮试｜{skin_drugs(vid)}</p><small>右滑 →：皮试通过（阴性），可以配置<br>点击：看病史</small></a></div>''' if skin else f'''<div class=swipe><button name=v value={vid}>✓ 配置完成</button><a class="card wait" draggable=false href="/nurse/patient?v={vid}">{who(pid, name, *rest)}<small>已等{mins}分钟</small>
-        <p>{iv_lines(vid)}</p><small>右滑 →：配置完成，开始输液<br>点击：看病史</small></a></div>''' for vid, pid, name, mins, skin, *rest in iv_queue())
-    return page(f'''<body class=nurse><div class=head><h2>护士站 💉</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
+    # A red card's tap has its own address: sent twice, it cannot also count as 配置完成. It asks first: 历史 can take back an IV, not a 皮试
+    cards = "".join(f'''<button class="card wait skin" formaction=/iv/skin name=v value={vid} data-name="{esc(name)}" onclick="return confirm(this.dataset.name + '：皮试通过（阴性）？')">{who(pid, name, *rest)}<small>已等{mins}分钟</small>
+        <p>皮试｜{skin_drugs(vid)}</p><small>点击：皮试通过（阴性），可以配置</small></button>''' if skin else f'''<button class="card wait" name=v value={vid}>{who(pid, name, *rest)}<small>已等{mins}分钟</small>
+        <p>{iv_lines(vid)}</p><small>点击：配置完成，开始输液</small></button>''' for vid, pid, name, mins, skin, *rest in iv_queue())
+    return page(f'''<body class=nurse>{tabs("/nurse")}<div class=head><h2>等待输液</h2><a href=/nurse/history><button class=gray>历史</button></a></div>
         <form method=post action=/iv><div id=live>{cards or "<div class=card>暂无等待注射的病人</div>"}{changes()}</div></form>''', refresh=True, title="护士站")
 
 
 def history_page(q):  # GET /nurse/history: the last 15 IVs set up, newest first
     rows = db.execute("""SELECT v.id, v.iv_done, v.paid, p.id, p.name, p.sex, p.dob, p.weight, v.intensive FROM visit v JOIN patient p ON p.id = v.patient_id
-        WHERE v.iv_done IS NOT NULL AND NOT v.deleted ORDER BY v.iv_done DESC LIMIT 15""").fetchall()
-    cards = "".join(f'''<div class=card><div class=head><span>{who(*patient)}<small>{done[5:16]} 开始输液</small></span>
-        {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><p>{iv_lines(vid)}</p></div>'''
+        WHERE v.iv_done IS NOT NULL AND NOT v.deleted AND NOT p.deleted ORDER BY v.iv_done DESC LIMIT 15""").fetchall()
+    cards = "".join(f'''<div class="card tap"><div class=head><a class=row href="/nurse/patient?id={patient[0]}&v={vid}">{who(*patient)}<small>{done[5:16]} 开始输液</small></a>
+        {"<small>已结账</small>" if paid else f"<button class=orange name=v value={vid}>撤回</button>"}</div><p>{iv_lines(vid)}</p><small>点击：看以前的处方</small></div>'''
                     for vid, done, paid, *patient in rows)
-    return page(f'''<body class=nurse><div class=head><h2>历史</h2><a class=back href=/nurse><button class=gray>← 返回</button></a></div>
+    return page(f'''<body class=nurse>{tabs("/nurse")}<div class=head><h2>历史</h2><a class=back href=/nurse><button class=gray>← 返回</button></a></div>
         <form method=post action=/iv/undo>{cards or "<div class=card>还没有记录</div>"}</form>''', title="护士站")
+
+
+def plain(name, sex, dob):  # who() without the medical part: only what tells two patients of the same name apart
+    return f'<b>{esc(name)}</b> <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""}</small>'
+
+
+def search_page(q):  # GET /nurse/search?q=: any patient, waiting or not; the best 20. findRecords() in app.js asks again while typing
+    # No login here: found by name only, not by phone, or the numbers could be tried out
+    text = q.get("q", "").strip()
+    ids = json.loads(match({"kind": "names", "q": text})[0])[:20] if text else []
+    found = "".join(f'''<div class="card tap"><a class=row href="/nurse/patient?id={i}&{esc(urlencode({"q": text}))}">{plain(*one("SELECT name, sex, dob FROM patient WHERE id=?", (i,)))}</a></div>''' for i in ids)
+    return page(f'''<body class=nurse>{tabs("/nurse/search")}<form action=/nurse/search><input class=search type=search name=q value="{esc(text)}" placeholder="🔍 姓名 / 拼音 / 首字母"
+        autocomplete=off oninput="findRecords(this)"></form><div id=found>{found or ("<div class=card>没有找到</div>" if text else "")}</div>''', title="护士站")
 
 
 def notify(vid, title):  # a notification on the doctor's Mac: title + the patient's name
@@ -122,7 +148,7 @@ def notify(vid, title):  # a notification on the doctor's Mac: title + the patie
                     "-e", "end run", name, title])
 
 
-def skin_done(f):  # POST /iv/skin: swiped a red card: 皮试 passed, the card turns orange
+def skin_done(f):  # POST /iv/skin: tapped a red card: 皮试 passed, the card turns orange
     vid = int(f["v"])
     with db:
         cur = db.execute("UPDATE visit SET skin = 2 WHERE id=? AND skin = 1 AND iv_sent IS NOT NULL", (vid,))
@@ -131,7 +157,7 @@ def skin_done(f):  # POST /iv/skin: swiped a red card: 皮试 passed, the card t
     return "/nurse"
 
 
-def iv_done(f):  # POST /iv: swiped a card
+def iv_done(f):  # POST /iv: tapped a card
     vid = int(f["v"])
     with db:
         cur = db.execute("""UPDATE visit SET iv_done = datetime('now', 'localtime')
@@ -141,7 +167,7 @@ def iv_done(f):  # POST /iv: swiped a card
     return "/nurse"
 
 
-def iv_undo(f):  # POST /iv/undo (撤回): back in the queue, e.g. swiped by mistake
+def iv_undo(f):  # POST /iv/undo (撤回): back in the queue, e.g. tapped by mistake
     vid = int(f["v"])
     with db:
         cur = db.execute("UPDATE visit SET iv_done = NULL WHERE id=? AND iv_done IS NOT NULL AND paid IS NULL", (vid,))

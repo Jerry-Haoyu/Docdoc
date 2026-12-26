@@ -36,7 +36,7 @@ html = people(8)
 assert "30–34 岁：75.0%（3 人）" in html and "100 岁及以上：25.0%（1 人）" in html and html.count(" 岁：") == 1
 assert "50–54 岁" not in html and "50–54 岁：" in people(60)  # last seen 300 days ago
 assert "男：25.0%（1 人）" in html and "女：75.0%（3 人）" in html and html.count("（4 人，另 1 人未填写）") == 2
-assert '<div class="charts people" hidden>' in portal({}) and '<div class="charts people">' in portal({"page": "3"}) and "<div class=charts>" in portal({"page": "2"})
+assert "<div hidden><div class=charts>" in portal({}) and "<div><div class=charts>" in portal({"page": "2"}) and portal({"page": "2"}).count("class=pie ") == portal({"page": "2"}).count("charts people") == 1
 # first page: today's patients who have not paid, with the number of the day
 from emr.pages.portal import waiting
 for t in ("ticket", "visit", "patient"): db.execute(f"DELETE FROM {t}")

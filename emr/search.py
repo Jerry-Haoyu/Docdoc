@@ -17,6 +17,7 @@ PLACES = {box: f"SELECT {column}, {column}, NULL FROM patient WHERE NOT deleted 
           for box, column in (("address", "area"), ("origin", "origin_area"))}
 SOURCES = {  # what each search box searches: (id, text, text) rows
     "patients": "SELECT id, name, phone FROM patient WHERE NOT deleted",
+    "names": "SELECT id, name, NULL FROM patient WHERE NOT deleted",  # for the nurse's phone
     **PLACES,
     "drugs": "SELECT id, name, maker FROM drug WHERE NOT deleted",
     "surgeries": "SELECT id, name, NULL FROM choice WHERE kind = 'surgery' AND NOT deleted",

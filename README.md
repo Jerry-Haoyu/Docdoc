@@ -24,7 +24,8 @@ folder and opens the browser, so it always runs the latest code. Rebuild it only
 ## Login
 
 The doctor's pages ask for a username and password (the browser remembers them; the nurse's and the camera's pages ask for none:
-anyone on the Wi-Fi can open 护士站 and read the 病史 of the patients waiting there, but of no others).
+anyone on the Wi-Fi can open 护士站, find any patient by name there and read their name, sex, age and 处方 with dates; for those in the queue or its 历史
+also weight and the 护士站提示 circles. Nothing else: no 病史 text, phone or address).
 Both are in `~/小诊所数据/login.txt`, next to the database: **line 1 the username, line 2 the password**. The first start makes
 it, with a random password. To change them, edit the file in TextEdit and save; no restart. Forgot it? Look in the file.
 With `EMR_DB=test.db` the file is `login.txt` in this folder. The Wi-Fi traffic itself is not encrypted (http).
@@ -90,6 +91,7 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - **Enter** goes to the next box. In the last box of a window it saves and closes (or adds). **Enter twice quickly** closes any window from
   anywhere in it, saving what is in it (a 新增 window that is not filled in properly asks first). With the cursor in no text box, one Enter
   closes the 病史 window, or goes back one page if none is open. **Shift+Enter** is a new line. Esc closes no window; on an edit page it saves and goes back.
+- On the 新病人 page **Enter twice quickly** creates the patient from any box (another key: 设置 → 其他 → 快捷键).
 - **⌘ ←** saves and goes one layer up: 病史 window → its patient → main page. **⌘ →** goes back down the same way.
 - **⌘ ↑ / ⌘ ↓**: the same patient's 病史 before / after this one. **⌥ ← / ⌥ →**: the patients in the other tabs. All can be changed in 设置, 快捷键.
 - Every patient opened gets a **tab** at the top. The search beside the tabs opens another patient. Switching saves, and coming back opens the same window at the same place.
@@ -117,7 +119,8 @@ can't connect. `xiaoyiyuan.local` needs Apple's Bonjour on the PC; without it, p
 - the main page's 今日病人: today's patients, numbered from 1 each day, in two rows: 已结账, and 未结账
 - 未结账 and the tabs in the order patients are expected back to pay, from when the nurse started their IV (输液速度 is in 设置); a tab closes once its patient paid or the 病史 closed
 - a colour for each IV fluid (设置), as a bar on the bottles and in the 护士站
-- 护士站: swipe a card right when the IV is set up, tap it for the patient's 病史 (fetched each time, not kept on the phone)
+- 护士站: tap a card when the IV is set up; in 历史, tap one for the patient's earlier 处方 (fetched each time, not kept on the phone)
+- 护士站, 查询病人: any patient's 处方 by date, not only the IV; nothing else of their 病史
 - 护士站: age, sex, weight, 重 for 重症, 护士站提示 and 过敏提示 as coloured circles (糖, 前, 青 …), the fluid first, and a message saying what changed when the doctor edits a sent IV
 
 ## Credits

@@ -65,9 +65,9 @@ button.link{background:none;color:#dc2626;padding:0 .3em;margin:0}
 @media(max-width:900px){.line-of{grid-template-columns:3.5em 1fr}.line-of>:not(i){grid-column:2}}
 /* nurse's phone: everything large, the drugs above all */
 .nurse{font-size:20px}.nurse .head button{white-space:nowrap}.nurse b{font-size:24px}.nurse small{font-size:17px}.nurse p{font-size:22px;line-height:1.5;margin:.5em 0}
-/* a waiting patient: the card slides right off its green button (app.js) */
-.swipe{position:relative;overflow:hidden;margin:.8em 0;border-radius:10px}.swipe>button{position:absolute;inset:0;width:100%;margin:0;background:#16a34a;text-align:left;font-weight:bold}
-.swipe>.card{position:relative;margin:0;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.swipe>.card:active{filter:brightness(.9)}
+/* a waiting patient: the whole card is the button; one in 历史 or found: a link */
+.nurse button.wait{display:block;width:100%;margin:.8em 0;padding:1em;border-radius:10px;font-size:inherit;text-align:left;touch-action:manipulation}.nurse button.wait:active{filter:brightness(.9)}
+.tap{position:relative}.tap a{color:inherit}.tap button{position:relative;z-index:1}.nurse .panels{margin-top:0}.nurse .panels a{flex:1;text-align:center;padding:.6em .3em;white-space:nowrap}
 /* that patient's 病史: the timeline, downwards */
 .axis{margin:1em 0 1em .4em;padding-left:1.2em;border-left:2px solid #6b7280}.axis .box{margin:.8em 0;padding:.5em .7em;font-size:inherit;background:#fff}.axis .dot{position:absolute;top:1em;left:calc(-1.2em - 8px)}
 /* 医院地址 on a map (drawMap in app.js) */
@@ -113,7 +113,7 @@ iframe{flex:1;border:0;width:100%}
 .ticket b{position:absolute;top:.4em;left:.6em;font-size:12px;font-weight:normal;color:#6b7280}  /* the number of the day */
 .ticket::before{font-size:2em;line-height:1;font-weight:bold}.paid .ticket::before{content:"✔\FE0E";color:#16a34a}.unpaid .ticket::before{content:"✘\FE0E";color:#dc2626}
 .ticket span:not(.tag){font-weight:bold;overflow-wrap:anywhere}.paid .ticket{background:#f0fdf4}
-.people{grid-template-columns:3fr 1fr;align-items:end}.people svg{display:block;width:100%}
+.people{grid-template-columns:3fr 1fr;align-items:end;margin-top:1.5em}.people svg{display:block;width:100%}
 .bar{fill:#3b82f6}g:hover>.bar{fill:#1d4ed8}
 .totals button{padding:.15em .7em;margin:0}.totals button:disabled{opacity:.35;cursor:default}
 .piebox{display:flex;flex-direction:column;align-items:center;gap:.4em}

@@ -1,4 +1,4 @@
-"""Main portal (doctor's Mac). Left: today's patients and data (近 [n] 周; three pages, < >), settings / 文档. Right: patient search, nurse station."""
+"""Main portal (doctor's Mac). Left: today's patients and data (近 [n] 周; two pages, < >), settings / 文档. Right: patient search, nurse station."""
 import json
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -78,7 +78,7 @@ def bars(title, labels, counts, ticks, step, missing):
             f'{marks}<path d="M0 {h}H{w}" stroke=#9ca3af />{scale}{axis}</svg></div>')
 
 
-def people(weeks):  # the data panel's second page: 年龄 and 性别 of the patients seen in the window, each counted once
+def people(weeks):  # in the data panel, under pie() and weekly(): 年龄 and 性别 of the patients seen in the window, each counted once
     seen = db.execute(f"SELECT dob, sex FROM patient WHERE NOT deleted AND id IN (SELECT patient_id FROM visit WHERE {since(weeks)})").fetchall()
     ages = Counter(min(max(age(dob), 0), 100) // 5 for dob, _ in seen if dob)  # 5 years a bar: 0–4, 5–9 ... 95–99, 100 and over
     sexes = Counter(sex for _, sex in seen)
@@ -143,13 +143,13 @@ def find_patients(q):  # GET /patients?q=: the search beside the tabs: table row
     return "".join(f'''<tr data-id={i}><td><a class=row href="/p?id={i}">{esc(n)}</a> <small>{esc(sex or "")} {f"{age(dob)}岁" if dob else ""} {esc(phone or "")}</small>''' for i, n, sex, dob, phone in rows)
 
 
-def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?page=2, 3: its other pages (kept when weeks changes)
+def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?page=2: its charts (kept when weeks changes)
     if "weeks" in q:
         if not 1 <= int(q["weeks"]) <= 520:
             raise ValueError("近几周：1–520")
         with db:
             db.execute("INSERT OR REPLACE INTO setting VALUES('data_weeks', ?)", (str(int(q["weeks"])),))
-    weeks, at = int(setting("data_weeks") or 8), int(q["page"]) if q.get("page") in ("2", "3") else 1
+    weeks, at = int(setting("data_weeks") or 8), 2 if q.get("page") == "2" else 1
     total_patients, total_visits = db.execute("""SELECT (SELECT COUNT(*) FROM patient WHERE NOT deleted),
         (SELECT COUNT(*) FROM visit WHERE NOT deleted)""").fetchone()
     photo.open_visit = None  # no 病史 on screen: the phone shows 请先在电脑上打开一个病史
@@ -162,10 +162,9 @@ def portal(q):  # ?weeks=: the data panel's window, remembered for next time; ?p
 <div class="block data" data-page={at}><h3><span class=today>今日病人</span><span class=stats>数据</span> <form class=inline><small>近 <input class=weeks name=weeks type=number min=1 max=520 required value={weeks}
     onchange="this.form.requestSubmit()"> 周</small><input type=hidden name=page value={at}></form></h3>
   <div class=pages><div class=queue{"" if at == 1 else " hidden"}>{queue()}</div>
-  <div class=charts{"" if at == 2 else " hidden"}>{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div>
-  <div class="charts people"{"" if at == 3 else " hidden"}>{people(weeks)}</div></div>
+  <div{"" if at == 2 else " hidden"}><div class=charts>{pie("疾病定位", "site", SITES, weeks)}{weekly(weeks)}</div><div class="charts people">{people(weeks)}</div></div></div>
   <div class=totals>病人总数 <b>{total_patients}</b>　病史总数 <b>{total_visits}</b>　<button class=gray onclick="turn(this, -1)" title="上一页" aria-label="上一页"{" disabled" if at == 1 else ""}>&lt;</button>
-    <button class=gray onclick="turn(this, 1)" title="下一页" aria-label="下一页"{" disabled" if at == 3 else ""}>&gt;</button></div></div>
+    <button class=gray onclick="turn(this, 1)" title="下一页" aria-label="下一页"{" disabled" if at == 2 else ""}>&gt;</button></div></div>
 <div class=tiles><a class="block tile" href="/settings">⚙️ 设置</a><span class="block tile off" title="还没有内容">📖 文档</span></div>
 </div><div class=col>
 <div class=block>{search_box("patients", "prows", "病人：姓名 / 拼音 / 首字母 / 电话")}

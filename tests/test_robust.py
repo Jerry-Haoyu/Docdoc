@@ -46,7 +46,7 @@ start = db.serialize()
 
 GETS = {"/": [{"weeks": "8", "page": "2"}, {"page": "3"}], "/station": [{}], "/queue": [{}], "/patients": [{"q": "w"}], "/p": [{"id": "1", "v": "1", "edit": "1"}, {"id": "1", "v": "4", "edit": "1"},
         {"id": "1", "info": "1"}, {"id": "2"}, {"name": "张伟"}, {}], "/drug": [{"id": "1"}], "/drugs": [{}], "/drug/row": [{"id": "1"}, {"id": "2"}],
-        "/settings": [{"add": "disease", "class": "90"}, {"tab": "misc"}], "/nurse": [{}], "/nurse/history": [{}], "/nurse/patient": [{"v": "2"}, {"v": "1"}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "disease", "allergy", "combos", "rx", "address", "origin")],
+        "/settings": [{"add": "disease", "class": "90"}, {"tab": "misc"}], "/nurse": [{}], "/nurse/history": [{}], "/nurse/patient": [{"id": "1", "v": "3"}, {"id": "1", "q": "w"}], "/nurse/search": [{"q": "w"}], "/match": [{"kind": k, "q": "t"} for k in ("patients", "drugs", "surgeries", "disease", "allergy", "combos", "rx", "address", "origin")],
         "/combo": [{"id": "1"}, {"id": "3"}, {"id": "1", "p": "1", "v": "1", "edit": "1"}], "/combos": [{}], "/camera": [{"ok": "1"}], "/photos": [{"v": "1"}], "/img": [{"id": "1"}]}
 VISIT = {"id": "1", "created": "2025-3-5 14:30", "rx": "1", "site": "皮肤", "note0": "咳嗽", "note1": "三天", "note2": "咽红", "note3": "上感", "vital1": "2025-03-05 14:30 bp_sys=120 bp_dia=80", "temp": "38", "pulse": "90", "spo2": "98", "glucose": "5", "bp_sys": "120",
          "bp_dia": "80", "t1": "on", "n1": "2", "d1": "0.5", "f1": "1", "m1": "250", "t3": "on", "n3": "5", "b3": "1", "t2": "on", "n2": "6",
@@ -61,11 +61,11 @@ POSTS = {"/patient": [{"name": "新", "sex": "女", "dob": "2000-01-02", "phone"
          "/drug": [DRUG, {**DRUG, "id": "1"}, {**DRUG, "row": "1"}], "/drug/delete": [{"id": "1"}],
          "/drug/defaults": [{"id": "1", "unit": "mg", "dose": "2", "count": "3"}],
          "/combo": [COMBO, {**COMBO, "id": "1", "mode": "sum"}, {**COMBO, "id": "1", "new": "1", "p": "1", "v": "1"}], "/combo/delete": [{"id": "1"}],
-         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/flow": [{"flow": "2.5"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2", "older": "F3", "newer": "F4", "left": "F5", "right": "F6"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
+         "/settings": [{"kind": "disease", "name": "新"}, {"kind": "disease", "del": "11"}, {"kind": "disease", "id": "11", "class": "90"}, {"kind": "disease", "name": "新", "class": "90"}, {"kind": "nurse_mark", "name": "高血压", "mark": "高"}, {"kind": "allergy_mark", "name": "青霉素", "mark": "青", "color": "#112233"}], "/settings/flow": [{"flow": "2.5"}], "/settings/keys": [{"home": "Alt+KeyJ", "back": "F2", "older": "F3", "newer": "F4", "left": "F5", "right": "F6", "save": "Alt+KeyS"}, {"reset": "1"}], "/settings/colors": [{"c0": "#ff0000", "c4": "#00ff00"}], "/settings/clinic": [{"address": "某地", "lat": "39", "lon": "116"}],
          "/photo/delete": [{"id": "1"}]}
 assert set(GETS) == set(app.GET) and set(POSTS) | {"/photo"} == set(app.POST), "add the new page or form to this test"
 GARBAGE = ["", "   ", "abc", "-1", "0", "999", "1.5", "nan", "inf", "1e999", "9" * 30, "<script>'\"&", "💊", "\x00"]
-PAGES = ["/", "/station", "/queue", "/drugs", "/combos", *(f"/settings?tab={t}" for t in ("drugs", "conditions", "nurse", "misc")), "/nurse", "/nurse/history", "/nurse/patient?v=2", "/camera", "/match?kind=rx&q=t"]
+PAGES = ["/", "/station", "/queue", "/drugs", "/combos", *(f"/settings?tab={t}" for t in ("drugs", "conditions", "nurse", "misc")), "/nurse", "/nurse/history", "/nurse/search?q=w", "/camera", "/match?kind=rx&q=t"]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -111,7 +111,7 @@ def works(paths, why):
 
 
 def patient_pages():
-    return [f"/p?id={p}{more}" for p, in db.execute("SELECT id FROM patient WHERE NOT deleted") for more in ("", "&info=1")] + \
+    return [f"{page}?id={p}{more}" for p, in db.execute("SELECT id FROM patient WHERE NOT deleted") for page, more in (("/p", ""), ("/p", "&info=1"), ("/nurse/patient", ""))] + \
         [f"/p?id={p}&v={v}&edit=1" for p, v in db.execute("SELECT patient_id, v.id FROM visit v JOIN patient p ON p.id = patient_id WHERE NOT v.deleted AND NOT p.deleted")] + \
         [f"/drug?id={d}" for d, in db.execute("SELECT id FROM drug")] + [f"/combo?id={c}" for c, in db.execute("SELECT id FROM combo")]
 

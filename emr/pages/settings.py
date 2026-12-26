@@ -79,7 +79,7 @@ def clinic():
 
 def shortcuts():
     boxes = "".join(f'<label>{what} <input class=keybox data-key={k} readonly><input type=hidden name={k}></label>' for k, (what, _) in KEYS.items())
-    return f'''<form class=card method=post action=/settings/keys><h3>⌨ 快捷键</h3>{boxes}<small class=said>点一下框，再按新的快捷键，即保存。要带 ⌘、⌃ 或 ⌥（或用 F1–F12）。
+    return f'''<form class=card method=post action=/settings/keys><h3>⌨ 快捷键</h3>{boxes}<small class=said>点一下框，再按新的快捷键，即保存。要带 ⌘、⌃ 或 ⌥（或用 F1–F12）；创建病人也可以用连按两次 Enter。
         ⌘空格、⌘Tab、⌘Q、⌘W、⌘T、⌘N 被系统或浏览器占用，不能用</small><p><button class=gray name=reset value=1>恢复默认</button></p></form>'''
 
 
@@ -132,8 +132,8 @@ def save_flow(f):  # POST /settings/flow: ml a minute, see portal.comeback
 
 def save_keys(f):  # POST /settings/keys: one for each of KEYS, e.g. Meta+ArrowLeft; or reset
     keys = {} if "reset" in f else {k: f[k] for k in KEYS}
-    for x in keys.values():
-        if not re.fullmatch(r"(?=(Meta|Control|Alt)\+|(Shift\+)?F\d)(Meta\+)?(Control\+)?(Alt\+)?(Shift\+)?[A-Z][A-Za-z0-9]{1,20}", x):
+    for k, x in keys.items():
+        if (k, x) != ("save", "Double+Enter") and not re.fullmatch(r"(?=(Meta|Control|Alt)\+|(Shift\+)?F\d)(Meta\+)?(Control\+)?(Alt\+)?(Shift\+)?[A-Z][A-Za-z0-9]{1,20}", x):
             raise ValueError("快捷键要带 ⌘、⌃ 或 ⌥")
     if len(set(keys.values())) < len(keys):
         raise ValueError("快捷键不能相同")

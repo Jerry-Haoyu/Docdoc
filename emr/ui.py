@@ -72,9 +72,10 @@ def search_box(kind, tbody, placeholder, drop=False):
             f'autocomplete=off oninput="filter(this)">')
 
 
-# The doctor's shortcuts (设置, 快捷键), as pressed() in app.js names keys: one layer up (病史 -> patient -> main page), down again, the patient's other 病史, and the other patients' tabs
+# The doctor's shortcuts (设置, 快捷键), as pressed() in app.js names keys: one layer up (病史 -> patient -> main page), down again, the patient's other 病史, the other patients' tabs, and 创建 on the 新病人 page
 KEYS = {"home": ("返回上一层", "Meta+ArrowLeft"), "back": ("回到下一层", "Meta+ArrowRight"),
         "older": ("同一病人的上一次病史", "Meta+ArrowUp"), "newer": ("同一病人的下一次病史", "Meta+ArrowDown"),
+        "save": ("新病人页：创建病人", "Double+Enter"),  # Double: pressed twice quickly; only this one may be
         "left": ("左边标签的病人", "Alt+ArrowLeft"), "right": ("右边标签的病人", "Alt+ArrowRight")}
 
 
